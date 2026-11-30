@@ -1,7 +1,7 @@
 """Build a local HTML review page for a batch of LightCraft edits.
 
 Usage:
-  python -I review.py OUT.html DIR [DIR ...] [--title "Review"]
+  python -I review.py OUT.html DIR [DIR ...] [--title "Review"] [--embed]
 
 Each DIR holds the worker's renders (ID-before.jpg, ID-after.jpg, crops) and a review.jsonl with one
 JSON object per photo:
@@ -11,7 +11,12 @@ JSON object per photo:
    "decide": {"q": "Use the Night look for blue hour?", "options": ["Approve", "Change", "Revert this photo"]},
    "group": "New looks"}
 "decide" and "group" are optional. Photos with "decide" go to the top, grouped by "group"
-(default "Needs your decision"); the rest get Fine / Change buttons.
+(default "Needs your decision"); the rest get Fine / Change / Revert this photo buttons. A "decide"
+that only asks "Keep this edit?" with the usual answers (Keep, Fine, Change, Revert this photo) is
+treated as no question, so real questions aren't buried.
+A card about a whole pass has "batch": "AI Denoise pass" instead of "id" (crops, no before/after).
+--embed puts the images inside the page, for a copy that is sent or previewed elsewhere.
+cards.py writes this layout (review.jsonl with ID-before.jpg and ID-after.jpg beside it).
 
 The page is self-contained (no network), responsive, and refers to images by relative path, so keep
 OUT.html where it can reach the DIRs (it is usually written next to them). A DIR on another drive is
@@ -19,6 +24,7 @@ linked by an absolute file:// URL, so that page only works on this computer. The
 presses "Copy my decisions", then pastes the text into the chat.
 """
 import argparse
+import base64
 import html
 import json
 import os
@@ -72,18 +78,18 @@ let out='',last=null;
 for(const p of D){
  if(p.section!==last){out+=`<h2>${H(p.section)}</h2>`;last=p.section}
  const radios=(opts)=>opts.map(o=>`<label><input type="radio" name="d${p.key}" value="${H(o)}">${H(o)}</label>`).join('');
- out+=`<div class="card" data-id="${H(p.id)}" data-f="${H(p.file)}"><div class="head"><b>${H(p.file)}</b><span>${H(p.title||'')}</span>${p.decide?'<span class="tag need">decide</span>':''}<span class="tag">id ${H(p.id)}</span></div>
- <div class="body"><div class="pair">${img(p.before,p.file+' before','Before')}${img(p.after,p.file+' after','After')}</div>
+ out+=`<div class="card" data-id="${H(p.id)}" data-f="${H(p.file)}"><div class="head"><b>${H(p.file)}</b><span>${H(p.title||'')}</span>${p.decide?'<span class="tag need">decide</span>':''}${p.id===''?'':`<span class="tag">id ${H(p.id)}</span>`}</div>
+ <div class="body">${p.id===''?'':`<div class="pair">${img(p.before,p.file+' before','Before')}${img(p.after,p.file+' after','After')}</div>`}
  <div><ul>${(p.changes||[]).map(c=>`<li>${H(c)}</li>`).join('')}</ul></div></div>
  ${(p.crops&&p.crops.length)?`<div class="crop">${p.crops.map(c=>img(c[0],c[1],c[1])).join('')}</div>`:''}
  ${p.decide?`<div class="q"><b>${H(p.decide.q)}</b><div class="dec">${radios(p.decide.options||['Approve','Change','Revert this photo'])}<input type="text" placeholder="Note (optional)"></div></div>`
-   :`<div class="dec">${radios(['Fine','Change'])}<input type="text" placeholder="Note (optional)"></div>`}</div>`;
+   :`<div class="dec">${radios(p.id===''?['Fine','Change']:['Fine','Change','Revert this photo'])}<input type="text" placeholder="Note (optional)"></div>`}</div>`;
 }
 document.getElementById('cards').innerHTML=out;
 const z=document.getElementById('zoom'),zi=document.getElementById('zimg');
 document.addEventListener('click',e=>{if(e.target.tagName==='IMG'&&e.target!==zi){zi.src=e.target.src;z.style.display='block'}else if(z.contains(e.target)){z.style.display='none'}});
 document.getElementById('copy').onclick=async()=>{
- const lines=[];document.querySelectorAll('.card').forEach(c=>{const r=c.querySelector('input[type=radio]:checked');const n=c.querySelector('input[type=text]').value.trim();if(r||n)lines.push(`${c.dataset.f} (${c.dataset.id}): ${r?r.value:'-'}${n?' | '+n:''}`)});
+ const lines=[];document.querySelectorAll('.card').forEach(c=>{const r=c.querySelector('input[type=radio]:checked');const n=c.querySelector('input[type=text]').value.trim();if(r||n)lines.push(`${c.dataset.f}${c.dataset.id?` (${c.dataset.id})`:''}: ${r?r.value:'-'}${n?' | '+n:''}`)});
  const txt=lines.length?document.title+' decisions:\n'+lines.join('\n'):document.title+': no decisions entered';
  const o=document.getElementById('out');o.value=txt;o.style.display='block';o.select();
  let ok=false;try{await navigator.clipboard.writeText(txt);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(_){}}
@@ -97,6 +103,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("dirs", nargs="+")
     ap.add_argument("--title", default="Edit review")
+    ap.add_argument("--embed", action="store_true", help="put the images inside the page")
     a = ap.parse_args()
     outdir = os.path.dirname(os.path.abspath(a.out))
     items, problems = [], []
@@ -114,7 +121,7 @@ def main():
                 except ValueError as e:
                     problems.append(f"{path}:{n}: {e}")
                     continue
-                if "id" not in p:
+                if "id" not in p and not p.get("batch"):
                     problems.append(f"{path}:{n}: missing id")
                     continue
 
@@ -122,21 +129,32 @@ def main():
                     full = os.path.join(d, name)
                     if not os.path.exists(full):
                         problems.append(f"missing file {full}")
+                    if a.embed:
+                        if not os.path.exists(full):
+                            return name
+                        kind = "png" if name.lower().endswith(".png") else "jpeg"
+                        with open(full, "rb") as image:
+                            return f"data:image/{kind};base64," + base64.b64encode(image.read()).decode()
                     try:
                         return os.path.relpath(full, outdir).replace("\\", "/")
                     except ValueError:  # another drive on Windows: no relative path exists
                         return pathlib.Path(os.path.abspath(full)).as_uri()
 
-                pid = p["id"]
+                pid = p.get("id", "")
                 b, af = f"{pid}-before.jpg", f"{pid}-after.jpg"
+                decide = p.get("decide")
+                plain = {"keep", "fine", "change", "revert this photo"}
+                if (decide and str(decide.get("q", "")).strip().rstrip("?").lower() == "keep this edit"
+                        and {str(o).lower() for o in decide.get("options") or []} <= plain):
+                    decide = None
                 items.append({
-                    "id": pid, "key": f"{len(items)}", "file": p.get("file", str(pid)),
+                    "id": pid, "key": f"{len(items)}", "file": p.get("file") or p.get("batch") or str(pid),
                     "title": p.get("title", ""), "changes": p.get("changes", []),
                     "before": rel(b) if os.path.exists(os.path.join(d, b)) else None,
                     "after": rel(af) if os.path.exists(os.path.join(d, af)) else None,
                     "crops": [[rel(c[0]), c[1] if len(c) > 1 else c[0]] for c in p.get("crops", [])],
-                    "decide": p.get("decide"),
-                    "section": (p.get("group") or "Needs your decision") if p.get("decide") else "Check that you like them",
+                    "decide": decide,
+                    "section": (p.get("group") or "Needs your decision") if decide else "Check that you like them",
                 })
     # decision items first (keeping their groups together), then the rest; input order otherwise
     order = []

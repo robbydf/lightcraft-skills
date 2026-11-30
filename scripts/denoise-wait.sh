@@ -57,8 +57,8 @@ while :; do
   if [ "$idle" = 1 ] && [ -n "$IDS" ]; then
     left=""
     for id in ${IDS//,/ }; do
-      st=$("$CLI" run --connect denoise.status id="$id" 2>/dev/null | grep -o '"photo":{"state":"[a-z]*"' | cut -d'"' -f6)
-      case "$st" in ready|idle) ;; *) left="$left $id:${st:-?}" ;; esac
+      st=$("$CLI" run --connect denoise.status id="$id" 2>/dev/null | grep -o '"photo":{[^{}]*}' | grep -o '"state":"[a-zA-Z]*"' | cut -d'"' -f4)
+      case "$st" in ready|idle|notApplicable) ;; *) left="$left $id:${st:-?}" ;; esac
     done
     [ -z "$left" ] || idle=0
   fi

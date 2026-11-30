@@ -87,7 +87,13 @@ scripts/
   lfit.py rgb.py sbs.py   line fit, region colour, phone before|after images
   lcimg.py lcargs.py    shared image code (Pillow + numpy) and PowerShell-style options
   bursts.py runstate.py review.py   burst grouping, durable run state, review page
-  editlog.py                        valid edits.jsonl lines (start, done, done-ids, check --fix)
+  editlog.py                        valid edits.jsonl lines (start, done, done-ids, same, check --fix)
+  facelift.py                       face and cheek boxes, crop sheet, hand boxes, per-face gain table
+  cards.py chunklist.py             review cards by id; chunk lists from face tags and series
+  seg-batch.sh                      SAM 3 masks for several photos in one call, with a stop flag
+  mask-off.sh                       export with masks at amount 0, restore and verify
+  denoise-batch.sh                  AI Denoise a list at one amount, verified, resumable
+  iso.sh                            ISO per photo id
   lcjson.py                         read CLI output: history cursor, crop % per edge, masks, SAM parts
   people.py                         photo -> named people map from LightCraft face naming
   looks.py                          look presets vs preferences; end-of-chunk develop check

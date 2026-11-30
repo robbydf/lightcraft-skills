@@ -5,9 +5,15 @@ Usage:
                                                           # creates RUN (absolute path) and edits.jsonl
   python -I editlog.py RUN start ID CURSOR MASKS ROUND   # CURSOR: a number or null
   python -I editlog.py RUN done ID ROUND [key=value ...]  # extra fields, e.g. look=night denoise=50
+  python -I editlog.py RUN same ID                        # other ids done with the same mask= and global=
+                                                          # values, any round (card them after a rejection)
   python -I editlog.py RUN check [--fix]                  # list invalid lines; --fix repairs None/True/False
   python -I editlog.py RUN done-ids ROUND [--ids 1,2,3 | 1 2 3 | 1-5]   # ids with a done line in ROUND (comma list);
                                                           # with --ids, also "todo:" the listed ids not done
+
+On a face lift, record what a later check needs: ladder=daylight|bright|night|shadow (the ladder
+used), box=NAME:x0,x1,y0,y1[;NAME:...] (the face boxes), mask=e0.45/s15|none|kept, global=0.25.
+An empty value (mask=) is refused.
 
 Always valid JSON (null, true, false), one object per line, appended. `check --fix` keeps a backup
 edits.before-fix.jsonl and only repairs lines that parse once Python literals are replaced.
@@ -100,6 +106,28 @@ def done_ids(run, rnd, rest):
         print("todo:", ",".join(str(i) for i in want if i not in done))
 
 
+LADDERS = ("daylight", "bright", "night", "shadow")
+
+
+def same(run, pid):
+    last = {}
+    with open(os.path.join(run, "edits.jsonl"), encoding="utf-8") as f:
+        for line in f:
+            try:
+                o = json.loads(line)
+                if o.get("done"):
+                    last[int(o["id"])] = o
+            except (ValueError, TypeError, AttributeError, KeyError):
+                continue
+    me = last.get(pid)
+    if not me or str(me.get("mask", "")) in ("", "none", "kept"):
+        sys.exit(f"editlog same: no done line with mask values for {pid}")
+    want = (me.get("mask"), me.get("global"))
+    others = sorted(i for i, o in last.items() if i != pid and (o.get("mask"), o.get("global")) == want)
+    print(f"values of {pid}: mask={want[0]} global={want[1]}")
+    print("same:", ",".join(map(str, others)))
+
+
 def as_int(v, what):
     try:
         return int(v)
@@ -132,10 +160,16 @@ def main(argv):
         obj = {"id": as_int(rest[0], "ID"), "done": True, "round": rest[1]}
         for kv in rest[2:]:
             k, _, v = kv.partition("=")
+            if not v.strip():
+                sys.exit(f"editlog: empty value: {kv!r} (write none when there is nothing)")
+            if k == "ladder" and v not in LADDERS:
+                sys.exit(f"editlog: ladder must be one of {', '.join(LADDERS)}, got {v!r}")
             obj[k] = num(v)
         append(run, obj)
     elif cmd == "done-ids" and rest:
         done_ids(run, rest[0], rest[1:])
+    elif cmd == "same" and len(rest) == 1:
+        same(run, as_int(rest[0], "ID"))
     elif cmd == "check":
         sys.exit(check(run, "--fix" in rest))
     else:

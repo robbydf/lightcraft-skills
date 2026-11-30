@@ -63,6 +63,7 @@ if [ -z "$CLI" ] || [ ! -f "$CLI" ]; then
 fi
 RUNS="${LIGHTCRAFT_RUNS:-$LC_HOME/runs}"
 PREFS="$LC_HOME/preferences.md"
+export LC_PY LC_SCRIPTS   # child scripts (a run's own helpers) read them
 M()   { "$LC_PY" -E "$LC_SCRIPTS/measure.py" "$@"; }
 LCX() { local s="$1"; shift; "$LC_PY" -E "$LC_SCRIPTS/$s" "$@"; }
 PSX() { local s="${1%.ps1}"; shift; s="${s%.py}"; [ "$s" = find-lightcraft ] && s=find_lightcraft; "$LC_PY" -E "$LC_SCRIPTS/$s.py" "$@"; }

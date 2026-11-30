@@ -13,6 +13,13 @@ Edit only the photos the user names, or a scene type they approved for a batch. 
 
 - LightCraft must be running with the bridge: use the `lightcraft:mcp` skill (`start`). Keep the window
   un-minimized, or requests fail with "the app drew no frame".
+- **Checked against LightCraft 0.22.0** (command ids, and the helpers against a headless library).
+- **Rendering process.** `develop.get` shows `process`, the rendering version a photo's settings are
+  read with. Edits made before 0.22.0 in this library are stored as 7 or 8; a photo first edited
+  now gets 14, and the same slider values can look different (the same global Shadows +50 rendered a
+  frame mean of 86.7 on process 14 and 91.7 when set to 9 or 12; 7 and 8 weren't compared). So when matching earlier edits (a series, a redo, a lift value), compare `process` and match the
+  **measured** result, not the numbers. Never run `develop.updateProcess` unasked: it changes how old
+  edits look. Say in the report when a series mixes processes.
 - **"lost the LightCraft app … control channel closed before a complete reply line"** twice in a row
   (a minute apart) means LightCraft has died, not that it is busy: in testing, a GPU driver reset
   stopped its window while an error box kept the process alive. Workers stop and report it. The
@@ -84,6 +91,15 @@ Edit only the photos the user names, or a scene type they approved for a batch. 
     user the `reason`, and go on with the CPU. `denoise.status` shows `device: {kind: "pending"}`
     until the next denoise job, then `kind: "gpu"`; check it on the first job and report the device.
   - Workers never change `app.gpu` or `denoise.settings`; put that in the brief.
+  - **A driver reset has happened on 0.22.0 too:** on the MX130, a SAM 3 mask with GPU rendering on
+    stopped LightCraft ("the renderer panicked … device lost"). SAM's analysis had taken 53 s against
+    179 s on the CPU, but don't turn GPU rendering on for masks there. Say this when asking about GPU
+    rendering for denoise.
+  - **Check `app.gpu` again after every restart of LightCraft:** a crash switches GPU rendering off.
+    Check `denoise.status`'s device on the first job.
+  - Timing: 122 photos denoised in 50 minutes on an MX130, with no fallback to the CPU.
+  - **A new amount or noise reduction on a photo that already has AI Denoise needs no GPU question:**
+    `denoise-wait.sh` finishes in 0–3 s (83 photos raised in 3 minutes).
 - **Preferences:** read `$PREFS` (`~/.claude/lightcraft/preferences.md`) before the first edit.
   - If it doesn't exist, copy `preferences.example.md` from the plugin root there, and tell the user
     that every look and value is still unapproved.
@@ -163,6 +179,11 @@ photo of a chunk, export every unedited photo in calls of 5–6 ids (more passes
 - **Export the befores before applying any look,** preset included. In testing, a worker applied the
   preset to the whole chunk first and had to reset every photo and export again.
 - **One export batch per tool call.** Four batches in one call ran past 120 s.
+- **Originals on a slow or external drive: at most 4 ids per call** (a 6-photo export timed out), and
+  **2 while GPU rendering is off** (a 3-photo 2000 px export timed out twice on 0.22.0; one id took
+  about 18 s). After `export failed: timeout` the export goes on in the app and other calls fail with
+  "drew no frame": wait until `library.state` answers, then export one id at a time. Delete the
+  `.export-*` folder the failed call leaves.
 ```bash
 bash "$LC_SCRIPTS/export-ids.sh" "$SP/before2k" before 2000 501 502 503 504 505   # -> before2k/501-before.jpg ...
 bash "$LC_SCRIPTS/export-ids.sh" "$SP/before1k" before 1000 501 502 503 504 505
@@ -243,6 +264,13 @@ the preferences file:
     and left unedited in the next.
   - The exception is a venue the user asked to leave unedited.
 
+**Skin colour check after a night or light-show look.** On every photo with own people's faces,
+(daylight photos need no check) compare before and after on the face boxes: `LCX facelift.py gains boxes.json --off "$SP/before2k:before"
+--on "$SP/after2k:after" --no-cover`. A `COLOUR` flag, or a face that looks yellow or oddly tinted at 100 %, first
+gets the white balance step below (cooler `wb.temp`) and a re-check. If it still reads wrong, don't
+keep it silently: card it with the face crop and offer "look at half strength", "no look, denoise only"
+or keep. In one run, night and light-show looks on such faces were all reverted.
+
 **Looks as presets (speed).** Apply a look to many photos in one call instead of one `set_develop`
 each:
 1. Once per run, save each approved look as a LightCraft preset holding only its own values:
@@ -269,6 +297,8 @@ each:
 2. Record each photo's history cursor first, as usual (see "Before the first change to a photo").
    Then apply the look to every photo of that look in the chunk with one call:
    `preset.apply id=<presetId> 'ids=[501,502,503,…]'`.
+   - **Apply in small sub-batches** (about 6–8 photos), each finished before the next, so an early stop
+     reverts less.
 3. **The first time in a run, check one photo with `develop.get`.** Every look value must be set and
    nothing else changed. If it isn't, fall back to `set_develop` per photo and say so in the report.
 4. Per-photo extras (blacks from a clip fix, denoise noise reduction, white balance) still go through
@@ -283,7 +313,8 @@ first masked photo of that kind and wait before masking the rest.
 - **Lens already darkens the corners:** vignette 0. Decide it once per venue and lens with
   `M corners` on the unedited renders (3 or more frames): only a `MEDIAN … lens_darkening=likely` line
   counts. `unsure` or `no` keeps the look's vignette; say which in the report.
-- **Dark frame:** if the mean of the whole frame (`M mean -Region 0,1,0,1`) is under 100, add
+- **Dark frame:** if the mean of the whole frame (`M mean -Region 0,1,0,1`, on the render with the
+  look applied) is under 100, add
   `light.exposure` `exposure.boost` (see Global exposure boosts).
 - **Shaded lower half still near-black:** if the bottom half stays near-black (mean under 40), raise
   shadows to 35. If it is still under 40, add a linear-gradient mask over the bottom half:
@@ -302,6 +333,10 @@ night. (Mask `temp` values are a relative shift, not Kelvin.)
 
 **Global exposure boosts:** this covers the dark frame, the dim tungsten frame and the face far darker
 than the background (Subject lift).
+- **In a face-lift-only round** the dark-frame boost applies to a photo you give a look in that round
+  (it is part of the look step). A photo whose look you keep gets no new boost.
+  The other daylight adjustments (dehaze, vignette corners, shaded lower half) are skipped in such a
+  round unless the user asks.
 - At most `exposure.boost` (default +0.25) in total per photo, whatever the scene type. If one boost was already added, add no
   other.
 - **Blown gate for every boost** (the same as the face-shadow fix): keep it only if the whole frame's
@@ -519,6 +554,14 @@ ISO `denoise.iso_candidate` (default 3200) or above makes a photo a **candidate*
      - Skip-the-grain-check (step 2) also uses this same single export, so the first full-size export
        of a photo serves both.
      - A review-list photo that needs a 0 % comparison for the user is the only exception.
+     - **A list of photos at one amount:** `bash "$LC_SCRIPTS/denoise-batch.sh" "$SP" 75 501-520` (the
+       orchestrator, in the background). It saves each photo's settings, sets amount and noise
+       reduction 10/15, verifies nothing else changed, waits, and stops on `touch "$SP/stop"` or when
+       GPU rendering drops.
+     - **AI Denoise can warm skin under a strong colour cast** (a face's blue went 44 → 34 at 75 %, and
+       the user reverted the photo). Export faces before and after the batch and run
+       `facelift.py gains` on them; card every `COLOUR` flag.
+     - `iso.sh 501-530` lists ISO per id (`catalog.query` has none).
    - Set `detail.nrLuminance` 10 and `detail.nrColor` 15 **before** rendering the 0 % strip, so every
      strip has the same noise reduction.
    - Measured so far: ISO 3200 was clean at 50 %, ISO 4000 at 50 %, and ISO 5000 and 6400 needed 65 %.
@@ -559,6 +602,12 @@ ISO `denoise.iso_candidate` (default 3200) or above makes a photo a **candidate*
    - Set the amount only through `set_develop` (`enhance.denoise`). `denoise.toggle` ignores any
      amount you pass it.
 
+**Frames that got a look in a face-lift-only round** don't get AI Denoise by themselves, even when their
+siblings have it. List the ones at `denoise.iso_candidate` or above without denoise, with the amounts
+their siblings use, and ask. If the user asks for strong ("aggressive") denoise, use the top of
+`denoise.amounts` on all of them, and ask in the same question whether the siblings at 50 or 65 % should
+be raised to match.
+
 ## Clipping check
 
 Run `M clip` on the 1000 px render before any edit and on the after render.
@@ -566,6 +615,8 @@ Run `M clip` on the 1000 px render before any edit and on the after render.
   `denoise-wait.sh` marker, see AI Denoise). AI Denoise turns noisy near-black into exact 0: in
   testing, crushed on a castle rose 4–5 points after denoise that the before-denoise render didn't
   show. Raising blacks to 0 barely changed it (5.35 → 5.25), so there, flag it, don't chase it.
+  In a denoise batch on dark night shots pure black rose by up to 8 points of the frame: flag those on
+  their cards (before and after %), don't correct them in the batch.
 - If **blown** rose by more than 0.5 percentage points, lower `light.highlights` by 15 and check
   again.
 - If **crushed** rose by more than 0.5 points, raise `light.blacks` by 8 and check again.
@@ -704,6 +755,9 @@ classify every photo:
      uses the right look and lists the id in the report.
    - If a whole venue looks wrong, the worker keeps the table's look and adds a review card. It never
      re-decides a venue on its own.
+   - **A lit evening frame that reads as daylight** (bright faces, a night venue around it) keeps the
+     venue's look; its face lift uses the ladder for what the frame looks like. Give such a range its
+     own table line with that note.
 
 **Lean workers (speed).** Write this into the brief:
 - **Plain photos** (look only: no own people to lift, ISO below the denoise candidate, not tilted)
@@ -758,6 +812,9 @@ frames with 4 masked portraits took 40 minutes with GPU denoise. Tell the user t
 
 **Stopping a chunk, or pausing for the user.** When the user wants LightCraft back mid-chunk, or a
 chunk must stop:
+- Batch loops check a stop-flag file between photos and end with an explicit `exit 0` (a trailing
+  `grep` once reported a good run as failed). `seg-batch.sh`, `mask-off.sh` and `denoise-batch.sh`
+  do this already.
 - Stop the worker and every background command of yours (exports, polls, mask jobs). Wait until
   `denoise.status` shows `queued` 0 and `running` null and `segment.model.status` shows `busy: false`.
 - A worker applies the look to the whole chunk first, so a stopped chunk has touched every id. Revert
@@ -807,7 +864,8 @@ into the chat; then apply each answer (Approve → mark the look approved in Loo
 Change → ask what to change if the note doesn't say).
 1. **The worker** exports `ID-before.jpg` (unedited) and `ID-after.jpg` at **2000 px** (1000 px is
    soft on a wide monitor), makes the crops below, and appends one line per photo to `review.jsonl` in
-   its folder:
+   its folder (use `cards.py "$SP" cards.jsonl`, which puts the two images beside `review.jsonl` and
+   replaces a photo's earlier card):
    ```json
    {"id":501,"file":"IMG_0501","title":"Night portrait","changes":["Night look","SAM 3 mask, face +23 %","AI Denoise 65 %"],
     "crops":[["501-dn.png","Denoise 0 / 50 / 65 / 75 %"],["501-edge.png","Mask edge at 100 %"]],
@@ -823,7 +881,8 @@ Change → ask what to change if the note doesn't say).
      before and after but wrote no card, so the user never saw the question.
    - **One card per venue for a repeated question.** When 3 or more frames of one venue need the same
      question (the castle stays dark: brighten it?), make **one** card: the darkest frame's 2000 px
-     before/after and sbs, its id as the card's `id`, an `M sheet` of the afters of the others as a
+     before/after and sbs, its id as the card's `id` (for a pass over many venues, such as a denoise
+     run, a card with `"batch": "AI Denoise pass"` and no `id`), an `M sheet` of the afters of the others as a
      crop, `changes` listing every id with its subject mean, and the decide "for all N frames"
      (options "Fine as is", "Brighten all", "Brighten some (note the ids)"). In testing, a per-frame
      card for 23 dim castle frames meant 23 near-identical questions. Frames with their own extra
@@ -831,7 +890,13 @@ Change → ask what to change if the note doesn't say).
    - Add `decide` (and a `group`) only when the user must choose: a proposed look, a lift stopped
      at its limit short of the target, a failed mask, a crop over 5 % (over 12 % for a keystone `geometry.upright`
      correction: the user accepted 8–12 % per edge on four street views), a clip rule that stopped, a failed straightening, a
-     photo left without a look. Other photos get Fine / Change automatically.
+     photo left without a look. Other photos get Fine / Change / Revert this photo automatically, and
+     a bare "Keep this edit?" is shown the same way.
+   - **A revert removes AI Denoise too** (it was added to the same photo). On a denoised photo's card
+     with a `decide`, also offer "Revert the look, keep denoise": revert (see Revert), then turn denoise
+     on again at the same amount with noise reduction 10/15 (`denoise-batch.sh`).
+   - **A rejected edit:** card the other photos that got the same values, earlier rounds included
+     (`editlog.py "$RUN" same ID`).
    - **Leave `group` out of a card without a `decide`:** it only sorts decision cards.
    - **Every photo the chunk changed gets a card**, including plain look-only photos and redo
      rounds. In testing, a redo round wrote no card for one changed photo, so the user never saw it.
@@ -844,6 +909,8 @@ Change → ask what to change if the note doesn't say).
    python -I "$LC_SCRIPTS/review.py" "$SP/review.html" "$SP"/chunk* --title "<day> review"
    ```
    Fix every `WARNING` (missing file, bad line) before showing it.
+   Add `--embed` when a copy will be sent or previewed elsewhere (the page otherwise links the images
+   by relative path).
 
 **On a phone:** the user often reviews away from the laptop, where the review page can't be opened. A
 downscaled before/after sheet can't be zoomed, so the user can't judge noise or detail from it.
