@@ -357,7 +357,7 @@ class LcJson(unittest.TestCase):
         self.assertIn("constrain_crop=false", out)
         self.assertEqual(self.pipe("masks", dev), (0, "1"))
         self.assertEqual(self.pipe("seg", dev, "Subject"), (0, "3 2 1"))
-        self.assertEqual(self.pipe("seg", dev, "Other"), (0, "none 0 0"))
+        self.assertEqual(self.pipe("seg", dev, "Other"), (0, "none 0 -1"))
 
     def test_utf8_last_line_and_null_rect(self):
         # UTF-8 from the CLI must not be read as the ANSI code page (python -I ignores PYTHONUTF8)

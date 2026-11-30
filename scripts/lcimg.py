@@ -7,6 +7,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lcargs import native_path  # noqa: E402
+
 try:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
@@ -53,16 +56,6 @@ def files(args):
             sys.exit(f"missing file: {a}")
         out += [os.path.abspath(p) for p in m]
     return out
-
-
-def native_path(p):
-    """On Windows, turn an msys path (/c/Users/...) into C:/Users/... . Bash converts paths only on
-    the command line, so paths read from list files (M batch) or typed into a heredoc arrive as is."""
-    if os.name == "nt":
-        m = re.match(r"^/([a-zA-Z])(/|$)", p)
-        if m:
-            return f"{m.group(1).upper()}:/" + p[3:]
-    return p
 
 
 def load_rgb(path):

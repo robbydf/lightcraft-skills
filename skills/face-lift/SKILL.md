@@ -17,7 +17,8 @@ This is the subject-lift step of `lightcraft:edit`, kept as its own skill.
   and **Before the first change to a photo**, including how to revert (Read
   `<base>/../edit/SKILL.md`). Its Setup line works from here unchanged:
   `source "<base>/../../scripts/lc-env.sh"`, with `<base>` being this skill's base directory.
-  Don't apply a look unless the user asks; measure on the photo as it is. Where this skill says
+  Don't apply a look unless the user asks; measure on the photo as it is. (A batch worker follows its
+  brief, which may say to give photos without a look one.) Where this skill says
   "look applied, no mask", read "as it is, no lift mask".
 - **The photo already has a lift mask** (`Subject` from an earlier round, or a person mask the user
   made by hand; common when the user asks again): don't delete it and don't add a second one
@@ -33,6 +34,10 @@ This is the subject-lift step of `lightcraft:edit`, kept as its own skill.
   - **The table now says "no mask" but a lift mask exists:** keep it. If it's above the ladder's cap
     (0.50 for the bright ladder), lower it to the cap. Otherwise leave its values as they are. Ask about
     it on the review card ("old lift kept although the face is X % above the background: keep?").
+    A photo the user already approved in a review needs no card (skip it); several photos with the same
+    question share one card that lists the ids.
+  - **The kept old mask pushes a face past 2 % blown** (warm light, one channel): don't lower it
+    unasked. Keep it and card it with the blown % off and on and the channel.
   - **The old mask already puts the face above the target but still under the background** (a dark
     daylight face at 88–94 % against the 75–85 % aim): keep it. The ladder doesn't step down. Lower a
     mask only when the face reads above the background (on the dark-face target) or the mask is over
@@ -40,7 +45,18 @@ This is the subject-lift step of `lightcraft:edit`, kept as its own skill.
   - **Judge an old mask's coverage by the gain on each face box** (the same box measured on the render
     with `amount` 0 and with 100): a covered face gains, an uncovered one stays at about 0 %. The
     colour overlay is hard to read on dark faces.
+    `mask-off.sh "$SP/nm" ID --name Subject`, export the photo as it is, then `LCX facelift.py gains` flags
+    `NOT COVERED` faces. Only those need a look.
   - A mask you step or extend gets `temp 0`. Leave the temp of a mask you keep untouched.
+- **Shared mask: a missed person beside one already covered.** Add them to the same mask
+  (`seg-chain.sh "$SP" ID Subject "<prompt>" --add`), never as a second mask.
+  - Don't raise the mask exposure when the covered face is already above the background: raise mask
+    `shadows` (a missed child went 38 → 60 while the other face stayed 130 → 132).
+  - The mask **may be lowered** when the added person would otherwise end above the background or
+    blown. An already covered face may then darken by up to about 20 % (kept in review: exposure
+    1.4 → 1.0, the covered face 69 → 55). Card it with both faces before and after, and the history
+    cursor to go back to.
+  - If the added person stays short because of the covered face, say so on the card and stop.
 - **A photo the user edited by hand, with no look** (their own exposure, highlights, denoise or hand
   mask; in a batch run): leave it untouched and report it. A look would overwrite their values, and a
   second noise reduction would stack on theirs.
@@ -51,6 +67,33 @@ This is the subject-lift step of `lightcraft:edit`, kept as its own skill.
   `M`, `LCX`, `$CLI` and the helpers are described in lightcraft:edit's Setup.
 - Every CLI call starts with `library.select 'ids=[ID]'`. Never use `edit.undo` or `edit.redo`; take
   a step back with `history.restore` (lightcraft:edit, Revert).
+
+## Run helpers
+
+Use these instead of writing your own in the run folder. Shell scripts run as
+`bash "$LC_SCRIPTS/<name>.sh"`, Python with image work as `LCX <name>.py` (both print usage when run
+without arguments). Quote every path: run folders have spaces ("Japan 2026").
+
+| Helper | Does |
+|--------|------|
+| `chunklist.py` | chunk lists from face tags **and series**, so untagged people aren't missed |
+| `facelift.py boxes` / `draw` / `set` | face and cheek boxes from `faces-<Name>.json`, a crop sheet to check them, hand-placed boxes in tile pixels |
+| `facelift.py gains` | per-face table, mask off against on: gain, blown (which channel), % of background, cheek ratio, colour shift |
+| `mask-off.sh` | export with the masks at amount 0 (`--name Subject`: only that mask), restore, verify; run in the background. `--restore DIR` after a killed run |
+| `seg-batch.sh` / `seg-chain.sh` | SAM 3 masks, text prompts or clicked points, one or many photos, `--add` to an existing mask |
+| `cards.py` | add or replace review cards and `summary.tsv` rows by id |
+| `iso.sh` | ISO per id |
+
+- **Chunk lists:** `python -I "$LC_SCRIPTS/chunklist.py" photos.json --faces faces-A.json faces-B.json
+  --out DIR`. Face tags alone missed a child with no tag (photo 872) and children in strollers (498,
+  1414). Tags can also be wrong (1406: a stranger tagged as a family member), so go by the frame.
+- **Stopping:** `touch "$SP/stop"` stops `seg-batch.sh`, `mask-off.sh` and `denoise-batch.sh` after the
+  current photo or sub-batch (exit 3). Delete it before the next batch.
+- **Worker brief:** fill in `<base>/worker-brief.md` for each chunk instead of writing one from scratch.
+- **Edit record:** mark a lifted photo done with the ladder, mask, global and face boxes, so a later
+  over-cap check or a rejection can be followed up:
+  `editlog.py "$RUN" done ID <round> ladder=night mask=e0.45/s15 global=0.25 'box=Sarah:0.51,0.58,0.45,0.49'`
+  (`ladder` is daylight, bright, night or shadow; write `mask=none` for no mask).
 
 ## When to lift
 
@@ -87,6 +130,10 @@ The first rule that fits wins:
 - **The night 5 % gate in a scene full of signs and lights** (Dotonbori, Glico, a lit canal) flips
   with the background box. Compare the face with the plain surface right beside the person (ground or
   wall, see Measure), and in a series let the majority of frames decide.
+- **At night, when wall and ground disagree:** a dry, matte wall at face height beats pavement, and
+  wet or glossy pavement is no background box at all (it mirrors the lights). A **dark wall right beside
+  the head in a lit street** (under half of the other ordinary surfaces) doesn't stand for the scene:
+  add a third box and take the median.
 - **Scene light when it is unclear:** a covered arcade or shopping street with lit signs and no sky
   in view counts as night. An outdoor street after sunset counts as night even when shop light falls
   on the face.
@@ -122,6 +169,8 @@ The first rule that fits wins:
     23–35) reached only 57–72 % at shadows 40 and exposure 1.30–1.50, with little gain per step above
     1.3. Stop new masks at **1.50**, report the ratio, and then consider the global `exposure.boost`
     (a separate step, under its own blown gate). 1.6 stays the hard limit for masks already there.
+    - **No ordinary surface is lit** (nothing to take a ratio against): copy the values of the lifted
+      frames around it. With none, report the face before → after and card it.
 - **Darker faces in daylight** (under 60 with the look applied): aim
   for `lift.daylight_dark_face` (default **about 75–85 % of the background mean, never above it**), but **the mask cap wins**: stop
   at `lift.daylight_mask_max` even when the face is still short, and report the ratio. Use the
@@ -147,8 +196,10 @@ upper lip and the other cheek stay dark.
 
 **Trigger:** on the render with the look and no mask, measure two boxes on the face, read off an
 `M grid` like the face box:
-- **Compare cheek with cheek**, both boxes at the same height, beside the nose:
-  - **Lit box:** the brighter cheek. No shine: skin with any blown pixels is not the lit box.
+- **Compare cheek with cheek**, both boxes at the same height along the face's own axis (on a tilted
+  head they sit at different frame heights), beside the nose:
+  - **Lit box:** the brighter cheek. No shine: skin with blown pixels is not the lit box (warm light
+    clipping one channel is the exception, below).
   - **Shadow box:** the darker cheek.
   - Use the forehead as the lit box only when the light falls from above (a hat brim or canopy edge
     across the face) and both cheeks are in the shade. Keep it clear of the hairline and check its
@@ -157,7 +208,17 @@ upper lip and the other cheek stay dark.
   - Never use the upper lip, chin or eye socket. They sit under the nose or brow and read as shadow
     on almost any face (an upper lip read 0.48 against the forehead where the cheeks read 0.82).
 - Leave out eyes, nostrils, lips, hair and ears in both boxes.
-- Each box at least about 3 % of the frame width (smaller boxes swing with the placement).
+- Each box at least about 3 % of the frame width (smaller boxes swing with the placement). The helper's
+  cheek boxes are narrower on small faces (17 % of the face rect): there, check a second pair.
+- **Near-silhouettes skip the test:** when both cheeks read under about 40, the ratio is noise.
+  Decide with the table.
+- **Profile faces** (one cheek visible): run the test only when a shadow edge crosses the visible side,
+  with `Name:lit` and `Name:shadow` boxes on either side of it. Otherwise decide with the table.
+- **Top light under glasses** (bright forehead, dark cheeks, no hat or canopy): treat it as a dark
+  face, not a shadow fix. Measure the cheek below the glasses.
+- **Warm light often clips one channel** (usually red). One clipped channel doesn't disqualify the lit
+  cheek; two or three do. It still counts in the blown gates below: name the channel on the card
+  (`facelift.py gains` prints it).
 - If the shadow box reads **under half of the lit box**, the face has a shadow across it: lift it
   with the values below, whatever the background boxes say. The background can be useless here: a
   dark bench or seat back on one side and bright sky on the other.
@@ -175,9 +236,13 @@ bright sky behind; the user's edit of 2026-11-19, adopted here 2026-11-22):
    counts as the photo's one `exposure.boost` (lightcraft:edit, Global exposure boosts): don't add
    another. If the photo already carries a global boost, the mask alone does it.
    - **Blown gate:** keep the global only if the whole frame's blown % rises by less than 0.5 points
-     and no face box has more than 2 % blown. Otherwise set it back and keep the mask alone at 0.45.
-     At night, measure the frame's blown % with `-Region` boxes that leave out signs and lamps, as in
-     lightcraft:edit's Global exposure boosts.
+     (**at night and on lamp-lit daytime stalls, measured on `-Region` boxes that leave out signs and
+     lamps**, as in lightcraft:edit's Global exposure boosts) and no face box has more than 2 % blown.
+     Otherwise set it back and keep the mask alone at 0.45. Kept in review: the whole frame rose 0.58
+     points, all from a lit pagoda and lamps.
+   - **A dark frame (under 100) where the shadow trigger fires** gets one +0.25, and it is the fix's
+     global. "Look only" then means no mask **and** no +0.25. Report the face at look only, with the
+     +0.25, and final; the transition check below compares look only with final.
      In hard sun (three people, one face half in shade) the global took the frame from 0.17 to
      2.85 % blown and a forehead to 21 %; mask alone gave 1.49 %, and the user kept that, even with
      one face at 7 % blown. Report the blown % of each face box; don't lower the mask for it.
@@ -185,6 +250,19 @@ bright sky behind; the user's edit of 2026-11-19, adopted here 2026-11-22):
    with and without the global +0.25, and went back to 0.45 plus +0.25. A strong mask makes the face
    stand apart from the person and the scene; the global step lifts the sweater, the shade and the
    seats with it.
+4. **Check the transition at 100 %** (a face crop from a 4000 px or larger export, before and after).
+   A grey or muddy band, or a hard edge between the lit and the shadow side, looks wrong: take the fix
+   off (look only) and say why. **Deep shadow** (the shadow cheek still under about 30 after the fix):
+   always put the 100 % crop on the card and offer "look only". The user rejected one run of these
+   (shadow cheek 18–31 after) as a weird transition and kept three similar frames, so the number
+   alone doesn't decide.
+
+- **A mask already well above 0.45** (a dark night face's 0.65–1.4): no shadow-fix global; the mask
+  does the job (kept in review).
+- **A series where a neighbour was lifted with other values:** leave the neighbour, apply the fix to
+  this frame, and card the two side by side.
+- **A near-silhouette second person on the shared mask** stays short: don't raise the mask. Report
+  their numbers and ask on the card (kept in review: 11 → 26 at the shadow-fix values).
 
 What it did on `_RDF5383` (2000 px, daylight look applied before):
 
@@ -222,13 +300,22 @@ Measure on a render with the look applied and no mask. Report each box's region.
   never a guess from the 1000 px view.
   - **Faster: start from LightCraft's face rectangle** when the cull saved one
     (`$RUN/faces-<Name>.json` from lightcraft:cull's people step; `result.confirmed[]` entries whose
-    `photo` is the id, `rect` in full-frame fractions x0,x1,y0,y1). Use **x0+0.15w to x1−0.15w and
-    y0+0.38h to y0+0.70h** as the face box, then check it on the image as below. In the all-photos run
-    this replaced the slowest step, finding faces by eye. A lower band (0.42–0.78) landed on nose and
-    mouth. A name tagged twice in one photo can leave another person without a rect: find that one by
-    eye.
-  - **Glasses:** the band lands on the lenses, and glints read as blown (1–3 % on one face). Move the
-    box onto the cheek below the lens.
+    `photo` is the id, `rect` in full-frame fractions x0,x1,y0,y1). `LCX facelift.py boxes
+    "$SP/boxes.json" --faces faces-A.json faces-B.json --ids …` writes the face and cheek boxes:
+    x0+0.15w to x1−0.15w, with this height band of the rect:
+    - upright adult: **0.38–0.70**;
+    - children, and tilted or smiling faces: **0.45–0.65** (`--low Name`, or `--low ID:Name` for one
+      photo);
+    - a child looking up with an open mouth: **0.45–0.56** (`--up ID:Name`);
+    - glasses: **0.52–0.70**, below the lens rim (`--glasses Name` or `ID:Name`).
+    Then check every box on the image (`LCX facelift.py draw`). In the all-photos run this replaced the
+    slowest step, finding faces by eye. A name tagged twice in one photo can leave another person
+    without a rect: find that one by eye.
+  - **Tilted, profile and open-mouth faces:** place the cheek boxes by hand on the crop **before** the
+    shadow test (`facelift.py set boxes.json ID Name:ckL x0,x1,y0,y1 --tile crops.png.json`). The
+    computed boxes touch mouths and eyes there and read as false shadows.
+  - **Glasses:** start the box below the lens rim; the lenses' glints read as blown (1–3 % on one
+    face).
   - **Record the box** (x0,x1,y0,y1) in `report.md` and in the photo's `review.jsonl` `changes`.
   - **Check each box on the image before measuring:** draw the face and background boxes on the
     2000 px render and look. Grid tick labels sit at the line, not at the image edge, and in the
@@ -240,6 +327,9 @@ Measure on a render with the look applied and no mask. Report each box's region.
     different boxes. The first number led to "no mask needed", and the user then asked for a lift.
 - **Background:** 2 boxes of the same size (a third when they disagree, see below) beside the subject, on surfaces of ordinary
   brightness (foliage, ground, walls of a normal colour).
+  - **Only sky at face height:** take the nearest ordinary surface in any direction, and say so.
+  - **A face filling much of the frame:** use small ordinary patches. When the shadow trigger already
+    fired, skip the background: it decides nothing there.
   - Take the **nearest such surface on the left and on the right** of the subject, at about face
     height, each box about the size of the face box. Don't shop around for boxes: in testing, a
     backlit face read 95 % of the background against a dark hedge and 63 % against the trees and lawn,
@@ -265,6 +355,14 @@ Measure on a render with the look applied and no mask. Report each box's region.
     near-identical-frames rule then decides for all frames.
   - **One box in range and one under 50** (at night): take the in-range box plus the next-brightest
     ordinary surface, and say so.
+  - **No third box when it can't change the row:** if each box on its own gives the same decision (the
+    face is below both, or more than 25 % above both), keep the two even when they differ by more than
+    1.5 times, and report both.
+  - **One box decides the daylight 25 % row** (swapping it for the next-nearest surface flips the
+    decision): add the third box, take the median, and write on the card that the decision depends on
+    the background (kept in review: face +19 % above, lifted from 0.20).
+  - **Backlit series against the sky:** sky is never a box. Pick one ordinary surface beside the
+    subject (ground, balustrade, wall), name it, and use it on every frame.
 - **Strangers get no mask (speed and intent).** Only the user's own people are subjects (see
   lightcraft:cull, "Whose faces count": recognised names when face recognition is on and faces are
   named, else the day's people list by clothing). Don't
@@ -292,6 +390,21 @@ Measure on a render with the look applied and no mask. Report each box's region.
   In the all-photos run, 11 frames from one spot split between lift and no mask, because one
   background box on dark foliage flipped single frames across the 25 % line. When the frames of a
   series still disagree, **the majority decides**, and the clearest frame sets the ladder start.
+  - **One background set per series,** on surfaces passers-by can't cover (high wall, roof, upper
+    foliage). Name it in the report and on the cards.
+  - **The majority may lift a frame that is already brighter than its background** (kept in review).
+    Card it: "lifted with the series although this frame alone says no mask".
+  - **Background light changes within the series** (projection, light show): decide once on the
+    clearest frame, give every frame the same values, and report each frame's ratio. Don't chase it
+    frame by frame.
+  - **"Never above the background" still caps a series step:** a frame that would end above its
+    background gets the highest step that doesn't, and say so.
+  - **A frame added to a series that already has lifted frames** (this round or an earlier one) copies
+    the nearest neighbour's **final** mask values, not only its ladder start; step down only if a gate
+    fails there. Compare `develop.get`'s `process` first (see "Rendering process" in lightcraft:edit):
+    across processes, match the measured face, not the numbers.
+  - **Frames lifted earlier with other values** stay as they are. Card the series once with the values
+    side by side and change the old ones only on the user's yes.
 - **Decide with the table in "When to lift".** The night 5 % is `lift.mask_if_darker_percent`; the daylight 25 % is fixed. Report the
   face and background numbers and the table row you used. Decide this from the numbers before making a
   mask, never by masking and then deleting. For example, an indoor portrait whose face was already
@@ -328,6 +441,8 @@ Both paths: `mask.adjust id=N 'values={...}'`
   about 15 points; a skirt going from 5 to 11 is +110 % but only 6 points, so ignore it): set mask `shadows`
   to 5. Measure it first; don't change it on the look of the clothes alone. The shadow fix keeps 15
   unless the clothing measures grey (two black-shirt people stayed fine at 15 in testing).
+  - Count only the mask's share of the rise: compare mask amount 0 with 100 (`mask-off.sh`), with any
+    global boost on in both. The global's part doesn't trigger this rule.
 - **Adjusting the lift on a dark face in daylight:** keep mask `shadows` at 15 (5 on black
   clothing). Step only the mask exposure, by 0.1, from 0.45 up to `lift.daylight_mask_max` (default
   0.65). Stop at the daylight target above, or at that cap, and report a face that is still short.
@@ -383,7 +498,19 @@ the previous photo failed with TIMEOUT after 240 s, and the failure shows only i
 Timings seen: `seg-wait.sh` 55–240 s, and longer on the first load of a new photo (the default wait
 is 600 s; in the all-photos run a 240 s wait timed out twice), one added prompt up to about 4 min, a
 3-person chain about 8 min. In the all-photos run a chain took 3–9 min per photo, mostly the model
-load. **Run no other LightCraft command while a chain runs**, not even an export of another photo:
+load.
+**Timings on LightCraft 0.22.0 (MX130 laptop), in the app:** almost all of a mask's time is SAM
+analyzing the photo, not the prompt. With GPU rendering off: prepare 191 s (SAM's encode 173 s, on
+the CPU), then the part 40 s; two later masks took 219 s and 284 s. With GPU rendering on, the
+analysis took 53 s, and then the driver reset the GPU and LightCraft died: don't turn it on for masks
+on such a GPU. The `seg-ID.done` line records where the time went
+(`prepare:` and `[sam …]`): report them if a chain still takes minutes. If SAM fails on the GPU, set
+`segment.settings runOn=cpu` (an app setting: ask the user first).
+**Several photos:** one background call does them all, stops after the current photo on
+`touch "$SP/stop"`, and logs each one's timing:
+`bash "$LC_SCRIPTS/seg-batch.sh" "$SP" Subject "$SP/jobs.txt"` (`ID|prompt|prompt`, or
+`ID|points=[[x,y]];exclude=[[x,y]]`).
+**Run no other LightCraft command while a chain runs**, not even an export of another photo:
 every call starts with `library.select`, and a selection change mid-chain can put a mask step on
 the wrong photo. Run the chains of a batch back to back, and measure before or after them.
 `seg-chain.sh` runs `seg-wait.sh` itself, so skip step 1 below when you use the chain.
@@ -391,7 +518,9 @@ the wrong photo. Run the chains of a batch back to back, and measure before or a
 **Reading values:** `get_develop` returns about 376 KB once a prompt mask exists, too big for the tool
 output. Read with the CLI and `lcjson.py`:
 - `"$CLI" run --connect develop.get id=ID | python -I "$LC_SCRIPTS/lcjson.py" seg Subject` prints
-  `MASKID PARTS READY` (READY = parts with `seg` data).
+  `MASKID PARTS READY` (READY = parts with `seg` data). With no mask it prints `none 0 -1`: a wait must
+  require a mask id as well as READY = PARTS. **Don't switch photos while a `mask.add` is pending**: the
+  mask is lost.
 - `… | python -I "$LC_SCRIPTS/lcjson.py" masks` prints the mask count.
 - For values, save it (`… develop.get id=ID > "$SP/dID.json"`) and read the file.
 
@@ -424,6 +553,8 @@ output. Read with the CLI and `lcjson.py`:
      - Never use a sentence-long prompt: one found nothing in 4½ min.
      - A generic prompt such as "man and woman" also takes every passer-by who matches. That's why each
        prompt names clothing.
+     - **In crowds use clicked points, or a garment nobody else wears** ("red skirt", "boy in yellow
+       shirt"). "Woman in white shirt" and "man with glasses" masked strangers.
      - Exclude points (`mask.objectPoint`) **don't work** on a prompt mask ("the mask has no Object
        selection"). Fix spill by deleting the mask and using a more specific prompt or clicked points.
    - **Dark silhouettes at night** (face under about 20): go straight to clicked points. A prompt
@@ -496,6 +627,10 @@ halo in testing even when there was one.
   crop where dark hair meets a dark background (foliage, shade). That edge is where halos show first.
   In testing, 2000 px edge crops passed five portraits whose halo the user saw on the review page.
 
+**Before and after on a photo masked in an earlier round:** when the recorded history has no unedited
+step, `history.restore index=0` gives a "look only" before; restore the saved cursor afterwards and the
+edit comes back exactly.
+
 ## Report
 
 For each photo: the mask path and its final values, any global exposure added and why, the face and
@@ -503,3 +638,11 @@ background boxes with their means, the lift %, and for a shadowed face the lit a
 the shadow / lit ratio before → after. Name the limit that stopped a ladder. Never claim a face is
 brighter without a measurement. Called from lightcraft:edit, these lines go into its report and
 `review.jsonl` `changes`.
+
+**Cards:** write them with `cards.py` (it keeps `ID-before.jpg` and `ID-after.jpg` beside
+`review.jsonl`, which `review.py` needs, and replaces a resumed photo's card and summary row). Add
+`decide` only when there is a choice: a plain "Keep this edit?" on every card buries the real ones.
+
+**When the user rejects a lift**, find the others with the same values, in earlier rounds too, and card
+them before anything else: `editlog.py "$RUN" same ID`. A frame with the rejected values that was on no
+card was later reverted as well.
