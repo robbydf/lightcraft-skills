@@ -75,11 +75,12 @@ for `mask.adjust`.
 ## Edit: shine
 
 - `shine.looks`: `look.photoshoot`
-- `shine.hot_luma`: 217
+- `shine.hot_luma`: 170 (on the look's render; the look's highlights -30 keep real shine near 170-190)
 - `shine.min_percent`: 2
 - `shine.min_drop_percent`: 50 (the fix must at least halve the hot share)
 - `shine.max_face_drop_percent`: 5 (face-box mean luma may drop at most this much)
-- `shine.mask`: `{"exposure": -0.25, "highlights": -60, "whites": -30, "texture": -10}` on a `kind=prompt text=face` mask ∩ `luminanceRange 0.74–1.0`, approved: false
+- `shine.max_other_face_percent`: 2 (a face that is not shiny but under the mask may move at most this much)
+- `shine.mask`: `{"exposure": -0.10, "highlights": -30, "whites": -10, "texture": -5}` on a `kind=prompt text=face` mask ∩ `luminanceRange 0.80–1.0` (lo 0.80, feather 0.1; 0.74 turned a child's face pale), approved: false
 
 ## Edit: exposure
 

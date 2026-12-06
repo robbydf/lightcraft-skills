@@ -111,6 +111,26 @@ class Shine(unittest.TestCase):
         self.assertIn("Ana:shine", entry)
         self.assertIn("Ana:eyes", entry)
 
+    def test_boxes_unnamed_faces(self):
+        faces = os.path.join(self.tmp.name, "faces-unnamed.json")
+        with open(faces, "w") as f:
+            json.dump({"ok": True, "result": {"faces": [
+                {"index": 0, "photo": 501, "rect": {"x0": 0.4, "x1": 0.5, "y0": 0.2, "y1": 0.4}},
+                {"index": 3, "photo": 501, "rect": {"x0": 0.6, "x1": 0.7, "y0": 0.2, "y1": 0.4}},
+                {"index": 0, "photo": 502, "rect": {"x0": 0.1, "x1": 0.2, "y0": 0.2, "y1": 0.4}}]}}, f)
+        out_boxes = os.path.join(self.tmp.name, "unnamed.json")
+        code, out = run("facelift.py", "boxes", out_boxes, "--faces", faces, "--ids", "501")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("no tagged face", out)
+        with open(out_boxes) as f:
+            d = json.load(f)
+        self.assertEqual(list(d), ["501"])
+        for k in ("Face0", "Face0:shine", "Face0:eyes", "Face3", "Face3:shine", "Face3:eyes"):
+            self.assertIn(k, d["501"])
+        got = [float(v) for v in d["501"]["Face3:shine"].split(",")]
+        for g, w in zip(got, [0.615, 0.685, 0.21, 0.36]):
+            self.assertAlmostEqual(g, w, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()
