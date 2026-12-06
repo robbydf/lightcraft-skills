@@ -773,7 +773,7 @@ sample (see New looks) and wait.
 3. **Avoid boxes:** from the same grid, one `-Avoid` box per thing in `crop.remove` that is in frame.
    Nothing from `crop.keep` is ever an avoid box. **Draw them to the set's edge:** everything above
    the backdrop's top and beside its outer edges (ceiling, wall, curtains, the studio behind a tree)
-   is an avoid box, even a thin strip; the user reviewed the first crops and still saw past the
+   is an avoid box, even a thin strip or the studio showing in the gap between a side tree and the backdrop; the user reviewed the first crops and still saw past the
    backdrop at the top and sides (December 2026). Where no person is near a side, that side can go
    in hard (to the trees, gifts or set pieces): only `crop.person_margin` around people is kept.
 4. `-W` / `-H` are the unedited render's size or the photo's pixel size (only the ratio matters). Run
