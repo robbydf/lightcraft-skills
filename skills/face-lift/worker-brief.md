@@ -48,7 +48,7 @@ You apply `lightcraft:face-lift` to one chunk of photos in the user's running Li
 - Cards with `cards.py` (group "Face lift" on cards with a `decide` only), one per changed photo, with `before`, `after` and a
   `summary` of: scene, look, table row, decision, mask path and values, face before -> after,
   background. `decide` only when there is a choice.
-- `ID-sbs.jpg` per changed photo (lightcraft:edit, "On a phone").
+- `ID-cmp.jpg` per changed photo, made by `LCX cmp.py pair` (lightcraft:edit, "On a phone").
 - `report.md`.
 
 ## Finish
