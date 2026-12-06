@@ -771,7 +771,11 @@ sample (see New looks) and wait.
    edge, and add a `-Keep` box for anyone with no face rect (back turned, hidden face). Coordinates
    are full-frame fractions.
 3. **Avoid boxes:** from the same grid, one `-Avoid` box per thing in `crop.remove` that is in frame.
-   Nothing from `crop.keep` is ever an avoid box.
+   Nothing from `crop.keep` is ever an avoid box. **Draw them to the set's edge:** everything above
+   the backdrop's top and beside its outer edges (ceiling, wall, curtains, the studio behind a tree)
+   is an avoid box, even a thin strip; the user reviewed the first crops and still saw past the
+   backdrop at the top and sides (December 2026). Where no person is near a side, that side can go
+   in hard (to the trees, gifts or set pieces): only `crop.person_margin` around people is kept.
 4. `-W` / `-H` are the unedited render's size or the photo's pixel size (only the ratio matters). Run
    `LCX cropfit.py -W <w> -H <h> -Faces … -Id ID [-Keep R]… [-Avoid R]… -MaxCut <crop.max_cut_percent> -Margin <crop.person_margin>`
    (each box its own repeated option).
@@ -781,7 +785,11 @@ sample (see New looks) and wait.
 6. **Never cut a person:** in that render, look at every edge for a cut head, hand, foot or body. If
    someone was missed or a box was short, fix the boxes and run step 4 again. Never change the rect
    by hand.
-7. **`OVER_CAP` or `ASPECT`:** keep the in-cap, original-aspect rect for 6b, and card the photo with
+7. **`ASPECT` between 4:3 and 3:2:** when the original-aspect rect still shows anything past the set
+   (an avoid box left partly in) and `ASPECT` clears it, use the `ASPECT` rect if its aspect
+   (width / height in pixels) is from 1.33 to 1.5, and note "aspect W:H" on the card; the user chose
+   these for a group and a couple shot. Its aspect is its rect's (x1-x0)*W / ((y1-y0)*H).
+   **`OVER_CAP`, or `ASPECT` outside 4:3–3:2:** keep the in-cap, original-aspect rect for 6b, and card the photo with
    `LCX cmp.py three -Before "$SP/before2k/ID-before.jpg" -Crop "Original aspect=<CROP rect>" -Crop "Chosen=<OVER_CAP rect, else ASPECT rect>" -Out "$SP/ID-aspect.jpg"`
    (each rect is the x0,x1,y0,y1 after `CROP` / `rect`, not the `lc=` value).
    The decide is "Which crop for this photo?", options "Original aspect", "Chosen", "Uncropped"

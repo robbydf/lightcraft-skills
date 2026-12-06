@@ -143,6 +143,11 @@ The shine fix is a face-lift sub-step. `facelift.py shine` measures the share of
   - **Chosen (user feedback applied):** lo **0.80**, feather 0.1, values **`{"exposure":-0.10,"highlights":-30,"whites":-10,"texture":-5}`**: father 2.3 → 0.4 % (−83 %), face luma −0 %; son pixel change 0.2, detail −1 %. Variant A (`{-0.15,-40,-20,-10}`): father 0.2 %, slightly more patch. Comparisons: `$SP/cal/38-variants.jpg`, `38-variants2.jpg`.
   - Gates: `shine.min_drop_percent` 50 and `shine.max_face_drop_percent` 5 kept; new `shine.max_other_face_percent` 2 for faces under the mask that are not shiny. face-lift "Shine" now checks every face the mask covers and raises the floor in 0.03 steps (to 0.86) when an `ok` face lights up.
   - Step 4: with the final mask and crop `[0.08,0.06,0.92,0.90]` on 38, the overlay sat on the father's forehead and nose only, in place.
+- **User review round 2 (2026-12-07), cmp.py pairs of 1, 12, 38 (`review/*.jpg`, `*-v2.jpg`):**
+  - #1 "top needs more crop, I can see past the backdrop; the sides need trimming, but not too close to the people" → `[0.125,0.135,0.855,0.915]` (x0,y0,x1,y1), aspect 1.40, cut 43 %. 3:2 could not clear the sides without cutting feet or heads.
+  - #12 "top needs more trim; the sides can be more aggressive, no person is near them" → `[0.127,0.25,0.793,1.0]`, 4:3, cut 50 %.
+  - #38 "the forehead is still too shiny" → one mask per shiny face: prompt face ∩ luminanceRange 0.72 (feather 0.15) ∩ radial on the face (rx, ry 0.7 of its rect), `{exposure -0.30, highlights -60, whites -30, texture -10, saturation +15}`: father hot 1.8 → 0.1 % (175 px render), face −4 %, son 0 %. Close-up `review/photo38-forehead-v2.jpg`.
+  - Written into prefs (`crop.max_cut_percent` 50, `crop.aspect` 4:3–3:2 free crops, `crop.remove` to the set's edges, `shine.mask`), edit "Look crop" steps 3 and 7, face-lift "Shine" step 2. `cropfit.py` failed under `python -I` (no `lcargs` on the path): fixed, with a test.
 - **Where it lives:** LightCraft catalog (photos 1, 12, 38 carry draft 3 + crops; 38 also the `shine` mask, all undoable) and `docs/plans/photoshoot-look-proto/` (renders, comparisons, `lookcmp.py` prototype script)
 - **Changed:** D1 (crop-aware comparison becomes the standard), D3/D7/D11 (tone values), D13 (shine fix added to scope)
 

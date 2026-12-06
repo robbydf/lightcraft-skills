@@ -65,10 +65,10 @@ for `mask.adjust`.
 ## Edit: look crop
 
 - `crop.looks`: `look.photoshoot`
-- `crop.max_cut_percent`: 35 (soft: more goes to review)
-- `crop.aspect`: original (another aspect goes to review)
+- `crop.max_cut_percent`: 50 (soft: more goes to review; was 35, the user asked for tighter crops on review, December 2026)
+- `crop.aspect`: original, or the free-aspect crop when it clears the set's edges and is from 4:3 to 3:2 (another aspect goes to review)
 - `crop.person_margin`: 0.03
-- `crop.remove`: studio gear (softboxes, light stands, cabinets, ceiling rig, cables), bare walls and curtains beyond the set, empty floor
+- `crop.remove`: studio gear (softboxes, light stands, cabinets, ceiling rig, cables), anything past the set's top or side edges (ceiling, bare walls, curtains), empty floor; sides with no person near them go in hard
 - `crop.keep`: the decorated set (backdrop, trees, gift boxes, rug, furniture)
 - `crop.approved`: false
 
@@ -80,7 +80,7 @@ for `mask.adjust`.
 - `shine.min_drop_percent`: 50 (the fix must at least halve the hot share)
 - `shine.max_face_drop_percent`: 5 (face-box mean luma may drop at most this much)
 - `shine.max_other_face_percent`: 2 (a face that is not shiny but under the mask may move at most this much)
-- `shine.mask`: `{"exposure": -0.10, "highlights": -30, "whites": -10, "texture": -5}` on a `kind=prompt text=face` mask ∩ `luminanceRange 0.80–1.0` (lo 0.80, feather 0.1; 0.74 turned a child's face pale), approved: false
+- `shine.mask`: `{"exposure": -0.30, "highlights": -60, "whites": -30, "texture": -10, "saturation": 15}` on one mask per shiny face: `kind=prompt text=face` ∩ `luminanceRange 0.72–1.0` (lo_feather 0.15) ∩ a radial on that face (rx, ry 0.7 of the face rect), approved: false
 
 ## Edit: exposure
 

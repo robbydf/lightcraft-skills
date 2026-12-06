@@ -646,27 +646,29 @@ Shine is a separate check and never a reason to lift.
    called `Face<index>`) first when a face has no `:shine` box (it writes `NAME:shine`, forehead to
    upper lip, and `NAME:eyes`, the eye band left out of the count). A face printed `SHINE` is a shiny
    face; `ok` gets nothing. Record each face's hot % in `report.md` and `review.jsonl` `changes`.
-2. **For each photo with a `SHINE` face, make a separate mask**, even when a lift mask already covers
-   the person: the shine fix must not change the lift's values. First keep the render you just
-   measured as the "before": `mkdir -p "$SP/after2k_pre"; cp "$SP/after2k/ID-after.jpg" "$SP/after2k_pre/ID-after.jpg"`
-   (render folders hold `ID-after.jpg`). One mask per photo covers all its faces:
-   - `library.select 'ids=[ID]' mask.add kind=prompt text=face name=Shine`, then wait until its `seg`
-     data is ready as in Path A (step 1 and the wait in step 3; `seg-wait.sh`, `lcjson.py seg Shine`).
-     After `mask.addComponent`, `lcjson.py seg Shine` shows READY below PARTS: the luminanceRange part
-     has no `seg` data. That is expected.
-   - `mask.addComponent id=N op=intersect kind=luminanceRange lo=<shine.mask lo> hi=1.0` (default 0.80),
-     then `mask.adjust id=N 'values=<shine.mask>'` (default `{"exposure":-0.10,"highlights":-30,"whites":-10,"texture":-5}`).
-   - The `text=face` mask takes **every** face in the frame, shiny or not. The luminance floor is what
-     keeps a non-shiny face out: an evenly lit face (a child's, often) sits just under the shine and a
-     floor of 0.74 took a whole child's face in and turned it pale and flat (user feedback, December 2026).
-     Never lower the floor below 0.80, and keep the values gentle: stronger values turn the hot spot into
-     a flat grey patch.
+2. **For each `SHINE` face, make a separate mask** (`Shine NAME`), even when a lift mask already covers
+   the person: the shine fix must not change the lift's values, nor any other face. First keep the
+   render you just measured as the "before": `mkdir -p "$SP/after2k_pre"; cp "$SP/after2k/ID-after.jpg" "$SP/after2k_pre/ID-after.jpg"`
+   (render folders hold `ID-after.jpg`). Each mask has three parts:
+   - `library.select 'ids=[ID]' mask.add kind=prompt text=face name="Shine NAME"`, then wait until its `seg`
+     data is ready as in Path A (step 1 and the wait in step 3; `seg-wait.sh`, `lcjson.py seg "Shine NAME"`).
+     After `mask.addComponent`, `lcjson.py seg` shows READY below PARTS: the other parts have no
+     `seg` data. That is expected.
+   - `mask.addComponent id=N op=intersect kind=luminanceRange lo=<shine.mask lo> hi=1.0 lo_feather=0.15`
+     (default lo 0.72).
+   - `mask.addComponent id=N op=intersect kind=radial center=[cx,cy] rx=<0.7 w> ry=<0.7 h> angle=0 feather=0.3`,
+     from that face's rect in the faces file (`cx`, `cy` its centre, `w = x1-x0`, `h = y1-y0`, frame
+     fractions). The `text=face` prompt takes **every** face in the frame; the radial keeps it on this
+     one. Without it, a floor low enough to reach the shine took a child's whole face in and turned it
+     pale, and a floor high enough to spare him left the father's forehead shiny (user feedback,
+     December 2026, photo 38).
+   - `mask.adjust id=N 'values=<shine.mask>'` (default `{"exposure":-0.30,"highlights":-60,"whites":-30,"texture":-10,"saturation":15}`;
+     the saturation keeps the toned-down spot skin-coloured instead of a grey patch).
 3. **Coverage check:** the colour overlay as in Path A step 3. The overlay replaces the real values
    while you check. Only forehead, nose and cheek hot spots should light up. **No face that `shine`
-   printed `ok` may light up as a whole:** if one does, raise the floor by 0.03 with
-   `mask.update id=N component=1 'shape={"kind":"luminanceRange","lo":0.83,"hi":1.0,"lo_feather":0.1,"hi_feather":0.1}'`
-   (keep `lo_feather` at 0.1: a wider feather reaches back into the other face) and check again; at
-   0.86 stop and go to step 4's failure line. Then set the real values,
+   printed `ok` may light up at all:** if one does, the radial is too big; shrink `rx` / `ry` with
+   `mask.update id=N component=2 'shape={"kind":"radial","center":{"x":cx,"y":cy},"rx":..,"ry":..,"angle":0,"feather":0.3}'`
+   and check again. The SHINE face lighting up all over, strongest on the hot spots, is expected. Then set the real values,
    export again and confirm them with `develop.get` (never leave the overlay on).
 4. **Re-measure** on a new uncropped `after2k` export. Re-run the step 1 `shine` command for the new
    hot %, and compare face-box luma with

@@ -21,9 +21,11 @@ rounded union and lies inside the frame, so a person box is never cut. The full 
 import argparse
 import json
 import math
+import os
 import sys
 
-import lcargs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lcargs  # noqa: E402
 
 N = 200                      # grid steps per axis (0.005)
 EPS = 1e-6

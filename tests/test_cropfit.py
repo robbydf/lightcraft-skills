@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -25,6 +26,13 @@ def crop_rect(out):
 
 
 class CropFit(unittest.TestCase):
+    def test_runs_isolated(self):
+        # the skill runs it as python -I, which leaves the script's folder off sys.path
+        r = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "cropfit.py"), "-W", "300", "-H", "200",
+                            "-Keep", "0.4,0.6,0.4,0.6"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("CROP", r.stdout)
+
     def test_keep_always_inside(self):
         r = cropfit.fit(W, H, [[0.2, 0.8, 0.1, 0.95]], [[0, 0.08, 0, 1]])["rect"]
         mx, my = 0.03 * H / W, 0.03
