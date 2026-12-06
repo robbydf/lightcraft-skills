@@ -85,6 +85,8 @@ scripts/
   lightcraft-mcp.py     start / stop
   measure.py            sharp, tilt, mean, clip, crops, sheet (contact sheet), batch (many boxes), grid, corners
   lfit.py rgb.py sbs.py   line fit, region colour, phone before|after images
+  cmp.py                            crop-aware BEFORE | AFTER review image; three-panel crop choice
+  cropfit.py                        propose a look crop that never cuts a person (standard library only)
   lcimg.py lcargs.py    shared image code (Pillow + numpy) and PowerShell-style options
   bursts.py runstate.py review.py   burst grouping, durable run state, review page
   editlog.py                        valid edits.jsonl lines (start, done, done-ids, same, check --fix)
