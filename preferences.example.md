@@ -49,13 +49,37 @@ for `mask.adjust`.
    "detail.nrLuminance": 15, "detail.nrColor": 15, "detail.sharpenAmount": 40,
    "detail.sharpenMasking": 40, "vignette.amount": -8}
   ```
+- `look.photoshoot` (studio or set photoshoot: dramatic, with a look crop and the shine check), approved: false
+  ```json
+  {"light.exposure": 0.2, "light.contrast": 38, "light.highlights": -30, "light.shadows": 0, "light.whites": 18, "light.blacks": -32, "curve.darks": -6, "effects.clarity": 18, "effects.dehaze": 12, "color.vibrance": 14, "color.saturation": -6, "vignette.amount": -42, "vignette.midpoint": 38, "vignette.feather": 75, "grading.shadows.hue": 215, "grading.shadows.sat": 15, "grading.highlights.hue": 40, "grading.highlights.sat": 18}
+  ```
 - `look.scene_map` (scene types that reuse a look), approved: false
   - blue hour or dusk: `look.night`
   - night skyline over water, cloudy dark sky: `look.light_show`
   - fluorescent-lit interior at low ISO: `look.daylight`, keeping the as-shot white balance when whites read neutral
   - daylight under a glass roof or canopy: `look.daylight`
   - dim indoor venue (bar, restaurant, exhibit), any ISO: `look.night`; every photo from one venue is treated the same way
+  - indoor studio session with a built set or backdrop: `look.photoshoot`
 - `wb.night_cooler_percent`: 5–10 (if neutral areas read orange at night; never warmer)
+
+## Edit: look crop
+
+- `crop.looks`: `look.photoshoot`
+- `crop.max_cut_percent`: 35 (soft: more goes to review)
+- `crop.aspect`: original (another aspect goes to review)
+- `crop.person_margin`: 0.03
+- `crop.remove`: studio gear (softboxes, light stands, cabinets, ceiling rig, cables), bare walls and curtains beyond the set, empty floor
+- `crop.keep`: the decorated set (backdrop, trees, gift boxes, rug, furniture)
+- `crop.approved`: false
+
+## Edit: shine
+
+- `shine.looks`: `look.photoshoot`
+- `shine.hot_luma`: 217
+- `shine.min_percent`: 2
+- `shine.min_drop_percent`: 50 (the fix must at least halve the hot share)
+- `shine.max_face_drop_percent`: 5 (face-box mean luma may drop at most this much)
+- `shine.mask`: `{"exposure": -0.25, "highlights": -60, "whites": -30, "texture": -10}` on a `kind=prompt text=face` mask ∩ `luminanceRange 0.74–1.0`, approved: false
 
 ## Edit: exposure
 
@@ -98,7 +122,7 @@ for `mask.adjust`.
 
 ## Review
 
-- `review.phone_sbs`: true (also make a BEFORE | AFTER image per photo for phones)
+- `review.phone_sbs`: true (also make a BEFORE | AFTER image per photo for phones, with cmp.py pair; the crop is outlined)
 
 ## Export
 
