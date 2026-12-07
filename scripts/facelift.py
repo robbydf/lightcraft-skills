@@ -6,7 +6,7 @@ Usage (run with LCX, which keeps Pillow and numpy visible):
   LCX facelift.py draw BOXES.json --images DIR --out crops.png [--suffix nm] [--ids ...]
   LCX facelift.py set BOXES.json ID KEY x0,x1,y0,y1 [--tile crops.png.json]
   LCX facelift.py gains BOXES.json --off DIR[:SUFFIX] --on DIR[:SUFFIX] [--ids ...] [--no-cover]
-  LCX facelift.py shine BOXES.json --images DIR[:SUFFIX] [--ids ...] [--hot 170] [--min 2.0]
+  LCX facelift.py shine BOXES.json --images DIR[:SUFFIX] [--ids ...] [--hot 170] [--min 2.0] [--ignore NAME ...]
 
 BOXES.json is {"501": {"Sarah": "x0,x1,y0,y1", "Sarah:ckL": ..., "Sarah:ckR": ..., "bg1": ..., "bg2": ...}}
 in fractions of the frame. A key without ":" that isn't bg1..bg3 is a face box. "NAME:lit" and
@@ -29,6 +29,8 @@ gains  face before -> after on every face box, with blown %, cheek ratio, backgr
 shine  per NAME:shine box (forehead to upper lip, written by `boxes` with NAME:eyes, the eye band left
        out of the count): share of pixels with luma >= --hot and share with a channel at 255. Prints
        `ID NAME hot N.N% blown N.N% SHINE` when hot is --min % or more, else `... ok`, then `SHINE n of m faces`.
+       --ignore skips the named boxes (a bauble found as a face): `ID NAME skip (ignored)`; a shine box under
+       1.5 % of the frame width is skipped too: `ID NAME skip (tiny)`. Skipped boxes are not counted.
 Images are DIR/ID-SUFFIX.jpg; SUFFIX defaults to the folder name.
 """
 import argparse
@@ -317,7 +319,14 @@ def cmd_shine(a):
             if f"{name}:shine" not in entry:
                 print(f"{pid} {name} no shine box (re-run boxes)")
         for name in names:
-            left, top, right, bottom = box(region(entry[f"{name}:shine"]), W, H)
+            if name in a.ignore:
+                print(f"{pid} {name} skip (ignored)")
+                continue
+            sb = region(entry[f"{name}:shine"])
+            if (sb[1] - sb[0]) < 0.015:
+                print(f"{pid} {name} skip (tiny)")
+                continue
+            left, top, right, bottom = box(sb, W, H)
             counted = np.zeros((H, W), dtype=bool)
             counted[top:bottom, left:right] = True
             if f"{name}:eyes" in entry:
@@ -378,6 +387,7 @@ def main(argv):
     p.add_argument("--ids", nargs="+")
     p.add_argument("--hot", type=float, default=170, help="luma at or above this counts as hot (shine.hot_luma)")
     p.add_argument("--min", type=float, default=2.0, help="hot %% at or above this is flagged SHINE")
+    p.add_argument("--ignore", nargs="+", default=[], metavar="NAME", help="box names to skip")
     p.set_defaults(fn=cmd_shine)
     a = ap.parse_args(argv)
     a.fn(a)

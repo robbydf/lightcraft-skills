@@ -7,11 +7,16 @@ Usage:
 Regions are `x0,x1,y0,y1` (fractions, origin top-left); -Keep, -Avoid and -Faces repeat.
 -Faces (with -Id) adds a body box for every face rect of photo N in saved `faces.person` /
 `faces.unnamed` outputs. Options: -MaxCut 35 (percent), -Margin 0.03 (of the short edge),
--Aspect original|free. Output lines:
-  CROP x0,x1,y0,y1 cut NN% aspect W:H avoid_left NN% lc=[x0,y0,x1,y1]
+-Aspect original|free, -Floor 0.8 (frame fraction: caps the bottom of every body box made from -Faces,
+for seated or kneeling people whose 7.5*h box would run to the frame bottom; -Keep boxes are not capped).
+Output lines:
+  CROP x0,x1,y0,y1 cut NN% aspect W:H avoid_overlap NN% [(avoid K)] lc=[x0,y0,x1,y1]
+      avoid_overlap is the share of the total avoid area inside the crop; K is the 1-based -Avoid
+      (command-line order) that overlaps the crop most, shown when avoid_overlap > 0
   KEEP x0,x1,y0,y1                      one per keep box used (given and grown)
   OVER_CAP needs NN% rect ... lc=[...]  original-aspect crop that clears all avoid area, past the cap
-  ASPECT free rect ... cut NN% avoid_left NN% lc=[...]   free-aspect crop within the cap, less avoid left
+  ASPECT free rect ... cut NN% aspect 1.35 avoid_overlap NN% lc=[...]   free-aspect crop within the cap, less avoid
+      overlap; the aspect is width:height after the cut
 Exit 2 on bad input.
 
 Keep containment: the search runs on an integer grid of 0.005. The keep boxes (plus margin, clamped)
@@ -46,11 +51,12 @@ def parse_region(text):
     return v
 
 
-def body_box(rect):
-    """Face rect dict -> body box [x0,x1,y0,y1], clamped to the frame."""
+def body_box(rect, floor=None):
+    """Face rect dict -> body box [x0,x1,y0,y1], clamped to the frame; bottom capped at `floor` if given."""
     w, h = rect["x1"] - rect["x0"], rect["y1"] - rect["y0"]
     c = lambda v: min(1.0, max(0.0, v))
-    return [c(rect["x0"] - 1.2 * w), c(rect["x1"] + 1.2 * w), c(rect["y0"] - 0.6 * h), c(rect["y1"] + 7.5 * h)]
+    b = [c(rect["x0"] - 1.2 * w), c(rect["x1"] + 1.2 * w), c(rect["y0"] - 0.35 * h), c(rect["y1"] + 7.5 * h)]
+    return b if floor is None else b[:3] + [min(b[3], floor)]
 
 
 def face_rects(paths, photo):
@@ -122,6 +128,17 @@ def _union(keep, margin, w, h):
     y0 = min(k[2] for k in keep) - my
     y1 = max(k[3] for k in keep) + my
     return _lo(x0), _hi(x1), _lo(y0), _hi(y1)    # outward-rounded grid cells
+
+
+def _worst(avoid, rect):
+    """1-based index of the avoid box overlapping rect [x0,x1,y0,y1] most (grid cells), or None."""
+    best, idx = 0, None
+    for i, (x0, x1, y0, y1) in enumerate(avoid, 1):
+        ox = max(0, min(_hi(x1), _hi(rect[1])) - max(_lo(x0), _lo(rect[0])))
+        oy = max(0, min(_hi(y1), _hi(rect[3])) - max(_lo(y0), _lo(rect[2])))
+        if ox * oy > best:
+            best, idx = ox * oy, i
+    return idx
 
 
 def _pct(inside, total):
@@ -206,7 +223,8 @@ def fit(w, h, keep, avoid, max_cut=35, margin=0.03, aspect="original"):
             if free and free[0] < inside:
                 alt = {"rect": _rect(free[4], free[5], free[2], free[3]),
                        "cut": round(100 * (1 - free[1] / (N * N))), "avoid_left": _pct(free[0], av.total)}
-    return {"rect": rect, "cut": cut, "avoid_left": _pct(inside, av.total), "over_cap": over_cap, "aspect_alt": alt}
+    return {"rect": rect, "cut": cut, "avoid_left": _pct(inside, av.total), "over_cap": over_cap, "aspect_alt": alt,
+            "avoid_idx": _worst(avoid, rect) if inside else None}
 
 
 def aspect_label(w, h):
@@ -224,7 +242,7 @@ def lc(r):
 
 
 def main(argv):
-    opts = ["-W", "-H", "-Keep", "-Faces", "-Id", "-Avoid", "-MaxCut", "-Margin", "-Aspect"]
+    opts = ["-W", "-H", "-Keep", "-Faces", "-Id", "-Avoid", "-MaxCut", "-Margin", "-Aspect", "-Floor"]
     ap = argparse.ArgumentParser(prog="cropfit.py", allow_abbrev=False, add_help=False)
     ap.add_argument("-W", type=int, required=True)
     ap.add_argument("-H", type=int, required=True)
@@ -235,7 +253,10 @@ def main(argv):
     ap.add_argument("-MaxCut", type=float, default=35)
     ap.add_argument("-Margin", type=float, default=0.03)
     ap.add_argument("-Aspect", choices=["original", "free"], default="original")
+    ap.add_argument("-Floor", type=float)
     a = ap.parse_args(lcargs.fix_argv(argv, opts))
+    if a.Floor is not None and not (math.isfinite(a.Floor) and 0 < a.Floor <= 1):
+        die("bad floor")
     if a.W <= 0 or a.H <= 0:
         die("bad frame size")
     if not (math.isfinite(a.Margin) and a.Margin >= 0):
@@ -250,7 +271,9 @@ def main(argv):
             die("-Faces needs -Id")
         for p in a.Faces:
             for r in face_rects([p], a.Id):
-                b = body_box(r)
+                b = body_box(r, a.Floor)
+                if a.Floor is not None and b[3] <= b[2]:
+                    die(f"-Floor {a.Floor} is above a face (top {b[2]:.3f}): set it at the lowest foot of anyone")
                 if not _valid(*b):
                     die(f"bad faces file: {p}")
                 grown.append(b)
@@ -263,7 +286,8 @@ def main(argv):
         label = aspect_label(round((r[1] - r[0]) * a.W), round((r[3] - r[2]) * a.H))
     else:
         label = aspect_label(a.W, a.H)
-    print(f"CROP {fmt(r)} cut {res['cut']}% aspect {label} avoid_left {res['avoid_left']}% {lc(r)}")
+    which = f" (avoid {res['avoid_idx']})" if res["avoid_left"] > 0 and res["avoid_idx"] else ""
+    print(f"CROP {fmt(r)} cut {res['cut']}% aspect {label} avoid_overlap {res['avoid_left']}%{which} {lc(r)}")
     for k in keep:
         print(f"KEEP {fmt(k)}")
     if res["over_cap"]:
@@ -271,7 +295,9 @@ def main(argv):
         print(f"OVER_CAP needs {o['cut']}% rect {fmt(o['rect'])} {lc(o['rect'])}")
     if res["aspect_alt"]:
         s = res["aspect_alt"]
-        print(f"ASPECT free rect {fmt(s['rect'])} cut {s['cut']}% avoid_left {s['avoid_left']}% {lc(s['rect'])}")
+        sr = s["rect"]
+        asp = (sr[1] - sr[0]) * a.W / ((sr[3] - sr[2]) * a.H)
+        print(f"ASPECT free rect {fmt(sr)} cut {s['cut']}% aspect {asp:.2f} avoid_overlap {s['avoid_left']}% {lc(sr)}")
 
 
 if __name__ == "__main__":

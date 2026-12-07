@@ -80,6 +80,18 @@ class Shine(unittest.TestCase):
         lines = [l for l in out.splitlines() if l.startswith("501 ")]
         self.assertEqual(len(lines), 4, out)
 
+    def test_ignore_and_tiny(self):
+        with open(self.boxes, "w") as f:
+            json.dump({"501": {"A:shine": "0.1,0.4,0.1,0.4", "A:eyes": "0.1,0.4,0.3,0.35",
+                               "T:shine": "0.5,0.51,0.1,0.4", "B:shine": "0.6,0.9,0.6,0.9"}}, f)
+        code, out = self.shine("--ignore", "A")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "A").strip(), "501 A skip (ignored)")
+        self.assertEqual(self.line(out, "T").strip(), "501 T skip (tiny)")
+        self.assertEqual(out.strip().splitlines()[-1], "SHINE 0 of 1 faces")
+        code, out = self.shine()
+        self.assertEqual(out.strip().splitlines()[-1], "SHINE 1 of 2 faces")
+
     def test_images_suffix(self):
         code, out = self.shine(images=self.d)
         self.assertIn("501", out)

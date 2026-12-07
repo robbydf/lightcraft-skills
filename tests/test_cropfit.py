@@ -102,7 +102,7 @@ class CropFit(unittest.TestCase):
     def test_cli_line(self):
         code, out = cli(*self.ALT)
         self.assertEqual(code, 0, out)
-        self.assertRegex(out, r"(?m)^CROP \d\.\d{3},\d\.\d{3},\d\.\d{3},\d\.\d{3} cut \d+% aspect 3:2 avoid_left \d+% lc=\[")
+        self.assertRegex(out, r"(?m)^CROP \d\.\d{3},\d\.\d{3},\d\.\d{3},\d\.\d{3} cut \d+% aspect 3:2 avoid_overlap \d+%( \(avoid \d+\))? lc=\[")
         self.assertRegex(out, r"(?m)^ASPECT free rect ")
         code, out = cli("-Keep", "0.4,0.6,0.4,0.6", "-Avoid", "0,0.3,0,1", "-Avoid", "0.7,1,0,1")
         self.assertRegex(out, r"(?m)^OVER_CAP needs 8[345]% rect ")
@@ -112,7 +112,7 @@ class CropFit(unittest.TestCase):
                         "-Avoid", "0,0.05,0,1", "-Avoid", "0.95,1,0,1")
         self.assertEqual(code, 0, out)
         self.assertEqual(len(re.findall(r"(?m)^KEEP ", out)), 2)
-        self.assertIn("avoid_left 0%", out)
+        self.assertIn("avoid_overlap 0%", out)
         r = crop_rect(out)
         self.assertLessEqual(r[0], 0.1)
         self.assertGreaterEqual(r[1], 0.8)
@@ -121,11 +121,50 @@ class CropFit(unittest.TestCase):
 
     def test_body_box(self):
         b = cropfit.body_box({"x0": 0.45, "x1": 0.55, "y0": 0.2, "y1": 0.3})
-        for got, want in zip(b, [0.33, 0.67, 0.14, 1.0]):
+        for got, want in zip(b, [0.33, 0.67, 0.165, 1.0]):
             self.assertAlmostEqual(got, want, places=6)
         b = cropfit.body_box({"x0": 0.45, "x1": 0.55, "y0": 0.1, "y1": 0.15})
         self.assertAlmostEqual(b[3], 0.525, places=6)
         self.assertEqual(cropfit.body_box({"x0": 0.0, "x1": 0.1, "y0": 0.2, "y1": 0.3})[0], 0)
+
+    def test_body_box_floor_and_output(self):
+        r = {"x0": 0.45, "x1": 0.55, "y0": 0.4, "y1": 0.5}
+        with tempfile.TemporaryDirectory() as d:
+            f = self.write(d, "f.json", {"ok": True, "result": {"faces": [{"photo": 7, "rect": r}]}})
+            code, out = cli("-Faces", f, "-Id", "7", "-Floor", "0.8", "-Keep", "0.1,0.2,0.95,1")
+            self.assertEqual(code, 0, out)
+            keeps = [l for l in out.splitlines() if l.startswith("KEEP ")]
+            self.assertEqual(keeps[0], "KEEP 0.100,0.200,0.950,1.000")
+            self.assertEqual(keeps[1].split()[1].split(",")[3], "0.800")
+            code, out = cli("-Faces", f, "-Id", "7")
+            self.assertIn("1.000", [l for l in out.splitlines() if l.startswith("KEEP ")][0].split()[1].split(",")[3])
+
+    def test_floor_rejects(self):
+        for v in ("0", "1.5", "nan", "-0.1"):
+            code, out = cli("-Keep", "0.2,0.8,0.2,0.8", "-Floor", v)
+            self.assertEqual(code, 2, v)
+            self.assertIn("bad floor", out)
+        r = {"x0": 0.45, "x1": 0.55, "y0": 0.4, "y1": 0.5}
+        with tempfile.TemporaryDirectory() as d:
+            f = self.write(d, "f.json", {"ok": True, "result": {"faces": [{"photo": 7, "rect": r}]}})
+            code, out = cli("-Faces", f, "-Id", "7", "-Floor", "0.3")
+            self.assertEqual(code, 2, out)
+            self.assertIn("above a face", out)
+
+    def test_cli_new_formats(self):
+        code, out = cli("-Keep", "0.1,0.9,0.1,0.9", "-Avoid", "0,1,0,0.15", "-Avoid", "0,0.12,0,1", wh=(3000, 2000))
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^CROP .* avoid_overlap \d+% \(avoid [12]\) lc=\[")
+        self.assertNotIn("avoid_left", out)
+        m = re.search(r"(?m)^ASPECT free rect (\S+) cut \d+% aspect (\d\.\d\d) avoid_overlap \d+% lc=\[", out)
+        self.assertIsNotNone(m, out)
+        r = [float(v) for v in m.group(1).split(",")]
+        self.assertAlmostEqual((r[1] - r[0]) * 3000 / ((r[3] - r[2]) * 2000), float(m.group(2)), delta=0.02)
+
+    def test_no_avoid_index_without_overlap(self):
+        code, out = cli("-Keep", "0.2,0.8,0.2,0.8", "-Avoid", "0,0.1,0,1")
+        self.assertIn("avoid_overlap 0% lc=", out)
+        self.assertNotIn("(avoid", out)
 
     def write(self, d, name, obj):
         p = os.path.join(d, name)
