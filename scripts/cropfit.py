@@ -272,8 +272,8 @@ def main(argv):
         for p in a.Faces:
             for r in face_rects([p], a.Id):
                 b = body_box(r, a.Floor)
-                if a.Floor is not None and b[3] <= b[2]:
-                    die(f"-Floor {a.Floor} is above a face (top {b[2]:.3f}): set it at the lowest foot of anyone")
+                if a.Floor is not None and a.Floor < r["y1"]:
+                    die(f"-Floor {a.Floor} is above a face (bottom {r['y1']:.3f}): set it at the lowest foot of anyone")
                 if not _valid(*b):
                     die(f"bad faces file: {p}")
                 grown.append(b)

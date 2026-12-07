@@ -91,6 +91,9 @@ class Shine(unittest.TestCase):
         self.assertEqual(out.strip().splitlines()[-1], "SHINE 0 of 1 faces")
         code, out = self.shine()
         self.assertEqual(out.strip().splitlines()[-1], "SHINE 1 of 2 faces")
+        code, out = self.shine("--ignore", "Zed")
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARN --ignore Zed: no such shine box", out)
 
     def test_images_suffix(self):
         code, out = self.shine(images=self.d)

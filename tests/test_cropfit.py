@@ -147,7 +147,7 @@ class CropFit(unittest.TestCase):
         r = {"x0": 0.45, "x1": 0.55, "y0": 0.4, "y1": 0.5}
         with tempfile.TemporaryDirectory() as d:
             f = self.write(d, "f.json", {"ok": True, "result": {"faces": [{"photo": 7, "rect": r}]}})
-            code, out = cli("-Faces", f, "-Id", "7", "-Floor", "0.3")
+            code, out = cli("-Faces", f, "-Id", "7", "-Floor", "0.45")
             self.assertEqual(code, 2, out)
             self.assertIn("above a face", out)
 

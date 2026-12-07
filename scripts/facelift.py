@@ -305,7 +305,8 @@ def cmd_shine(a):
     folder, suffix = folder_suffix(a.images)
     flagged = total = 0
     skipped = []
-    for pid in wanted(boxes, a.ids):
+    ids = list(wanted(boxes, a.ids))
+    for pid in ids:
         path = os.path.join(folder, f"{pid}-{suffix}.jpg")
         if not os.path.isfile(path):
             print(f"{pid}  skipped: no {path}")
@@ -342,6 +343,10 @@ def cmd_shine(a):
             total += 1
             flagged += flag
             print(f"{pid} {name} hot {hot:.1f}% blown {blown:.1f}% {'SHINE' if flag else 'ok'}")
+    known = {k[:-6] for pid in ids for k in boxes[pid] if k.endswith(":shine")}
+    for name in a.ignore:
+        if name not in known:
+            print(f"WARN --ignore {name}: no such shine box")
     print(f"SHINE {flagged} of {total} faces")
     if skipped:
         sys.exit(f"facelift: not measured (render missing): {','.join(skipped)}")

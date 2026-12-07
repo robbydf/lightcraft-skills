@@ -807,8 +807,10 @@ sample (see New looks) and wait.
    **Check every edge of the cropped render for the studio.** Conical side trees leave a wedge of wall
    in a top corner, or a sliver at a side. User decision 2026-12-07: pull that edge in until the wall
    is fully gone, even when the aspect drops under 4:3 or the cut goes over `crop.max_cut_percent`.
-   Never cut a person. Move only the edge that shows wall (usually x1 or x0); a group photo went from
-   x1 0.88 to 0.79, ending at aspect 1.22 and a 51 % cut. Note the aspect on the card. This overrides
+   Never cut a person. Do it with cropfit, not by hand: add an `-Avoid` box over the wedge or sliver
+   (to that frame edge), rerun step 4 with `-Aspect free` and `-MaxCut` raised as far as needed, and
+   use its rect. This is the only rect change past the limits. Only the edge that shows wall should
+   move (usually x1 or x0); a group photo went from x1 0.88 to 0.79, ending at aspect 1.22 and a 51 % cut. Note the aspect on the card. This overrides
    the 4:3-3:2 rule of step 7 for a wedge or sliver only: a whole couple frame that is `OVER_CAP` is
    still carded as step 7 says.
 7. **`ASPECT` between 4:3 and 3:2:** when the original-aspect rect still shows anything past the set

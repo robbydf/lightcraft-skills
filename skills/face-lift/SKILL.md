@@ -649,7 +649,8 @@ Shine is a separate check and never a reason to lift.
    called `Face<index>`) first when a face has no `:shine` box (it writes `NAME:shine`, forehead to
    upper lip, and `NAME:eyes`, the eye band left out of the count). A face printed `SHINE` is a shiny
    face; `ok` gets nothing. A false face (a bauble, a wall) gets a verdict too: skip it with
-   `--ignore NAME ...`. Boxes under 1.5 % of the frame width are skipped as `tiny`. Record each face's hot % in `report.md` and `review.jsonl` `changes`.
+   `--ignore NAME ...` (a name with no shine box prints `WARN --ignore NAME`). Boxes under 1.5 % of
+   the frame width are skipped as `tiny`. Record each face's hot % in `report.md` and `review.jsonl` `changes`.
    **Test the mask and gate on one face before masking the rest of a batch:** a SAM mask costs 85-130 s
    on the CPU, and in testing about 60 minutes went to masks the gate then deleted.
 2. **For each `SHINE` face, make a separate mask** (`Shine NAME`), even when a lift mask already covers
