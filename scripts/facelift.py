@@ -6,12 +6,14 @@ Usage (run with LCX, which keeps Pillow and numpy visible):
   LCX facelift.py draw BOXES.json --images DIR --out crops.png [--suffix nm] [--ids ...]
   LCX facelift.py set BOXES.json ID KEY x0,x1,y0,y1 [--tile crops.png.json]
   LCX facelift.py gains BOXES.json --off DIR[:SUFFIX] --on DIR[:SUFFIX] [--ids ...] [--no-cover]
+  LCX facelift.py shine BOXES.json --images DIR[:SUFFIX] [--ids ...] [--hot 170] [--min 2.0] [--ignore NAME ...]
 
 BOXES.json is {"501": {"Sarah": "x0,x1,y0,y1", "Sarah:ckL": ..., "Sarah:ckR": ..., "bg1": ..., "bg2": ...}}
 in fractions of the frame. A key without ":" that isn't bg1..bg3 is a face box. "NAME:lit" and
 "NAME:shadow" replace the cheek pair in the shadow test (light from above, profile faces).
 
-boxes  builds face and cheek boxes from LightCraft's face rectangles (faces-<Name>.json, the saved
+boxes  builds face and cheek boxes from LightCraft's face rectangles (faces-<Name>.json, or
+       faces-unnamed.json whose faces are named Face<index>, the saved
        result of the people step). Face band, as a fraction of the rect height: 0.38-0.70 by default,
        0.45-0.65 for --low (children, tilted or smiling faces), 0.45-0.56 for --up (a child looking
        up with the mouth open), 0.52-0.70 for --glasses (below the lens rim). Existing boxes are kept
@@ -24,6 +26,11 @@ gains  face before -> after on every face box, with blown %, cheek ratio, backgr
        (B/R or G/R moved by more than 12 %: skin turning yellow or odd). Use it for mask off/on
        (mask-off.sh), and for before/after a look or a denoise batch (--no-cover there: a face
        that didn't change is no coverage problem).
+shine  per NAME:shine box (forehead to upper lip, written by `boxes` with NAME:eyes, the eye band left
+       out of the count): share of pixels with luma >= --hot and share with a channel at 255. Prints
+       `ID NAME hot N.N% blown N.N% SHINE` when hot is --min % or more, else `... ok`, then `SHINE n of m faces`.
+       --ignore skips the named boxes (a bauble found as a face): `ID NAME skip (ignored)`; a shine box under
+       1.5 % of the frame width is skipped too: `ID NAME skip (tiny)`. Skipped boxes are not counted.
 Images are DIR/ID-SUFFIX.jpg; SUFFIX defaults to the folder name.
 """
 import argparse
@@ -75,15 +82,24 @@ def wanted(boxes, ids):
 
 
 def face_rects(files):
-    """{"501": {"Sarah": rect}} from faces-<Name>.json files."""
+    """{"501": {"Sarah": rect}} from faces-<Name>.json files; faces.unnamed's list gives FaceN (its index)."""
     out = {}
     for path in files:
         name = os.path.splitext(os.path.basename(path))[0]
         name = name[6:] if name.startswith("faces-") else name
         d = load(path)
-        for c in d.get("result", d).get("confirmed", []):
+        res = d.get("result", d)
+        for c in res.get("confirmed", []):
             out.setdefault(str(c["photo"]), {})[name] = c["rect"]
+        for c in res.get("faces", []):
+            out.setdefault(str(c["photo"]), {})[f"Face{c.get('index', 0)}"] = c["rect"]
     return out
+
+
+def shine_boxes(r):
+    w, h = r["x1"] - r["x0"], r["y1"] - r["y0"]
+    return (fmt(r["x0"] + 0.15 * w, r["x0"] + 0.85 * w, r["y0"] + 0.05 * h, r["y0"] + 0.80 * h),
+            fmt(r["x0"] + 0.10 * w, r["x0"] + 0.90 * w, r["y0"] + 0.30 * h, r["y0"] + 0.48 * h))
 
 
 def cmd_boxes(a):
@@ -97,6 +113,8 @@ def cmd_boxes(a):
         for name, r in rects[pid].items():
             if name in entry and not a.replace:
                 kept += 1
+                entry.setdefault(f"{name}:shine", shine_boxes(r)[0])
+                entry.setdefault(f"{name}:eyes", shine_boxes(r)[1])
                 continue
             keys = {name, f"{pid}:{name}"}
             kind = ("up" if f"{pid}:{name}" in a.up else "glasses" if keys & set(a.glasses)
@@ -110,6 +128,7 @@ def cmd_boxes(a):
             entry[name] = band(0.15, 0.85, BANDS[kind])
             entry[f"{name}:ckL"] = band(0.16, 0.33, cheek)
             entry[f"{name}:ckR"] = band(0.67, 0.84, cheek)
+            entry[f"{name}:shine"], entry[f"{name}:eyes"] = shine_boxes(r)
             if 0.17 * w < 0.03:
                 narrow.append(f"{pid} {name}")
     store(a.boxes, boxes)
@@ -280,6 +299,59 @@ def cmd_gains(a):
         sys.exit(f"facelift: not measured (render missing): {','.join(skipped)}")
 
 
+def cmd_shine(a):
+    from lcimg import box, gray, load_rgb, np
+    boxes = load(a.boxes)
+    folder, suffix = folder_suffix(a.images)
+    flagged = total = 0
+    skipped = []
+    ids = list(wanted(boxes, a.ids))
+    for pid in ids:
+        path = os.path.join(folder, f"{pid}-{suffix}.jpg")
+        if not os.path.isfile(path):
+            print(f"{pid}  skipped: no {path}")
+            skipped.append(pid)
+            continue
+        entry = boxes[pid]
+        rgb = load_rgb(path)
+        H, W = rgb.shape[:2]
+        names = [k[:-6] for k in entry if k.endswith(":shine")]
+        for name in face_keys(entry):
+            if f"{name}:shine" not in entry:
+                print(f"{pid} {name} no shine box (re-run boxes)")
+        for name in names:
+            if name in a.ignore:
+                print(f"{pid} {name} skip (ignored)")
+                continue
+            sb = region(entry[f"{name}:shine"])
+            if (sb[1] - sb[0]) < 0.015:
+                print(f"{pid} {name} skip (tiny)")
+                continue
+            left, top, right, bottom = box(sb, W, H)
+            counted = np.zeros((H, W), dtype=bool)
+            counted[top:bottom, left:right] = True
+            if f"{name}:eyes" in entry:
+                el, et, er, eb = box(region(entry[f"{name}:eyes"]), W, H)
+                counted[et:eb, el:er] = False
+            n = int(counted.sum())
+            if n == 0:
+                sys.exit(f"facelift: shine box {name} {entry[f'{name}:shine']} is empty on {path}")
+            px = rgb[counted]
+            hot = 100.0 * float((gray(px) >= a.hot).mean())
+            blown = 100.0 * float((px == 255).any(axis=-1).mean())
+            flag = hot >= a.min
+            total += 1
+            flagged += flag
+            print(f"{pid} {name} hot {hot:.1f}% blown {blown:.1f}% {'SHINE' if flag else 'ok'}")
+    known = {k[:-6] for pid in ids for k in boxes[pid] if k.endswith(":shine")}
+    for name in a.ignore:
+        if name not in known:
+            print(f"WARN --ignore {name}: no such shine box")
+    print(f"SHINE {flagged} of {total} faces")
+    if skipped:
+        sys.exit(f"facelift: not measured (render missing): {','.join(skipped)}")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="facelift.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -314,6 +386,14 @@ def main(argv):
     p.add_argument("--ids", nargs="+")
     p.add_argument("--no-cover", action="store_true", help="no NOT COVERED flag (look or denoise compare)")
     p.set_defaults(fn=cmd_gains)
+    p = sub.add_parser("shine")
+    p.add_argument("boxes")
+    p.add_argument("--images", required=True)
+    p.add_argument("--ids", nargs="+")
+    p.add_argument("--hot", type=float, default=170, help="luma at or above this counts as hot (shine.hot_luma)")
+    p.add_argument("--min", type=float, default=2.0, help="hot %% at or above this is flagged SHINE")
+    p.add_argument("--ignore", nargs="+", default=[], metavar="NAME", help="box names to skip")
+    p.set_defaults(fn=cmd_shine)
     a = ap.parse_args(argv)
     a.fn(a)
 

@@ -45,8 +45,9 @@ Edit only the photos the user names, or a scene type they approved for a batch. 
     there use a Windows-style path (`cygpath -m "$RUN"` gives `C:/Users/...`). Never call `$CLI` from
     a Python subprocess; run CLI commands from Bash. In testing, a worker hit both.
   - **Two kinds of scripts:** the standard-library ones (`editlog.py`, `runstate.py`, `looks.py`,
-    `people.py`, `review.py`, `bursts.py`, `lcjson.py`) run as `python -I "$LC_SCRIPTS/<name>.py"`. The image
-    helpers (`measure.py`, `lfit.py`, `rgb.py`, `sbs.py`, `tiltprev.py`) run **only** through `M` and
+    `people.py`, `review.py`, `bursts.py`, `lcjson.py`, `cropfit.py`) run as `python -I "$LC_SCRIPTS/<name>.py"`
+    (`cropfit.py` needs no Pillow, so `LCX cropfit.py` works too). The image
+    helpers (`measure.py`, `lfit.py`, `rgb.py`, `sbs.py`, `cmp.py`, `tiltprev.py`) run **only** through `M` and
     `LCX`, which use `"$LC_PY" -E`: `-I` hides Pillow and numpy installed with `pip --user`, and the
     helper then reports them missing.
   - **Quote `"$CLI"` everywhere**, including inside loops and background jobs: its path has spaces,
@@ -112,7 +113,14 @@ Edit only the photos the user names, or a scene type they approved for a batch. 
     degrees. More reliable than `M tilt`, which responds only 20–60 % to a real rotation on busy scenes.
   - `rgb.py <file> x0,x1,y0,y1`: mean R/G/B of a region, for colour checks (signs, food, skin).
   - `sbs.py -Before <f> -After <f> -Region x0,x1,y0,y1 -Out <f.jpg>`: a labelled BEFORE | AFTER
-    side-by-side for viewing on a phone, at most 1600 px wide.
+    side-by-side for viewing on a phone, at most 1600 px wide. Same-geometry renders only.
+  - `cmp.py pair -Before <f> -After <f> [-Crop x0,x1,y0,y1] -Out <f.jpg>`: the standard review image.
+    BEFORE (the full original frame, the crop outlined in yellow, the cut area dimmed) beside AFTER (the
+    cropped render), with `cut NN%`.
+  - `cmp.py three -Before <f> -Crop "Name=x0,x1,y0,y1" … -Out <f.jpg>`: one panel per repeated `-Crop`,
+    then the uncropped frame, for a crop question.
+  - `cropfit.py -W <w> -H <h> -Faces <file> … -Id ID [-Keep R]… [-Avoid R]… -MaxCut <n> -Margin <f>`:
+    proposes a crop that never cuts a person (see Look crop). Prints `CROP`, `KEEP`, `OVER_CAP`, `ASPECT` lines.
 - **Reading CLI output:** pipe one call into `lcjson.py` instead of parsing JSON by hand (the CLI
   output starts with a blank line, or one line per command, which broke a worker's `json.load`):
   ```bash
@@ -224,16 +232,29 @@ same name can be read back stale.
    - Get the ISO with `photo.allMetadata id=ID` (EXIF "ISO Speed").
 2. **Straighten**, if it measures tilted (see Straightening). It comes first because transforms move
    the frame under a mask.
+2b. **Look crop: work it out**, if the look picked at step 1 (Classify) is in `crop.looks` (see Look
+   crop; needs `crop.approved: true`). Don't apply it yet: every measurement below uses uncropped renders, because face boxes are full-frame fractions.
 3. **Look**, by scene type (see Looks). A photo whose scene type has no approved look gets **nothing**
    (no look and no mask) until the user approves the sample, unless the user asked for a trial batch
    (see Looks).
 4. **Subject lift** for the user's own people and pets: run `lightcraft:face-lift` (see Subject
    lift); its "When to lift" table decides, and it lifts some faces that aren't darker than the
-   background (bright daylight faces, a shadow across a face). Then any **local fixes** (see Local
-   masks: signs, food, details).
+   background (bright daylight faces, a shadow across a face), then `lightcraft:face-lift` "Shine",
+   when the look is in `shine.looks`. Then any **local fixes** (see Local masks: signs, food, details).
 5. **AI Denoise**, if ISO `denoise.iso_candidate` (default 3200) or above and grain shows at 100 % (see AI Denoise).
 6. **Clipping check** (see Clipping check).
-7. **After render:** export at 1000 px and Read it.
+6b. **Look crop: apply**, last. The uncropped after renders (`"$SP/after2k" after` at 2000 px and the
+   1000 px one) are the ones steps 3-6 measured; export them now only if those steps didn't. Every
+   measurement uses only those. Then apply the
+   2b rect with the `crop` MCP tool: `crop {id, rect: <the lc=[x0,y0,x1,y1] value>}` (masks stay put; they
+   are stored in image space). Then export the cropped render to its own folder, never over
+   `after2k`: `bash "$LC_SCRIPTS/export-ids.sh" "$SP/aftercrop" aftercrop 2000 ID` writes
+   `aftercrop/ID-aftercrop.jpg`.
+7. **After render:** export at 1000 px and Read it; on a look-crop photo read the cropped render
+   (`bash "$LC_SCRIPTS/export-ids.sh" "$SP/aftercrop1k" aftercrop 1000 ID`, never over the uncropped one). The card's
+   after image and `cmp.py pair -After` use `$SP/aftercrop/ID-aftercrop.jpg`; in `cards.jsonl` give it as
+   `"after": "$SP/aftercrop/ID-aftercrop.jpg"` (written as a real path), and `cards.py` copies it to
+   `ID-after.jpg`. Never measure the cropped file.
 
 ## Looks
 
@@ -245,6 +266,8 @@ the preferences file:
   blacks -20 and -10 crushed the trees and the crowd, while -2 kept them and the sky stayed black. The
   foreground clip check (see Clipping check) adjusts it per photo.
 - `look.daylight`.
+- `look.photoshoot`: studio or set photoshoots. Dramatic tone; it comes with Look crop and the shine
+  check (`lightcraft:face-lift` "Shine").
 - `look.scene_map`: which look other scene types reuse. With the defaults, a night skyline over water
   with a cloudy sky gets the light-show look, because the night look's shadows +30 turned a cloudy sky
   brown-grey. A dim venue gets the night look at any ISO.
@@ -255,6 +278,8 @@ the preferences file:
     - `look.light_show` is for a lit subject against a black or night sky that fills a large part of
       the frame: a lit gate, tower or skyline, fireworks, a parade.
     - A night street with lit signs and no large area of sky is a night scene.
+    - An indoor studio session with a built set or backdrop (studio lights or stands at the edges) is
+      a photoshoot: `look.photoshoot`.
     - A covered area at dusk that still reads bright (whole-frame mean 100 or more, ISO 800 or
       lower) isn't settled yet. Use `look.night` and put the venue's first photo on the review list
       with `decide` "Night or daylight look for <venue>?".
@@ -264,8 +289,10 @@ the preferences file:
     and left unedited in the next.
   - The exception is a venue the user asked to leave unedited.
 
-**Skin colour check after a night or light-show look.** On every photo with own people's faces,
-(daylight photos need no check) compare before and after on the face boxes: `LCX facelift.py gains boxes.json --off "$SP/before2k:before"
+**Skin colour check after a night, light-show or photoshoot look.** On every photo with own people's faces,
+(daylight photos need no check; the photoshoot look's dehaze, grading and -6 saturation can shift skin,
+so run it after the shine fix) compare before and after on the face boxes, on uncropped renders:
+`LCX facelift.py gains boxes.json --off "$SP/before2k:before"
 --on "$SP/after2k:after" --no-cover`. A `COLOUR` flag, or a face that looks yellow or oddly tinted at 100 %, first
 gets the white balance step below (cooler `wb.temp`) and a re-check. If it still reads wrong, don't
 keep it silently: card it with the face crop and offer "look at half strength", "no look, denoise only"
@@ -361,6 +388,7 @@ than the background (Subject lift).
 **New looks:**
 - Any look not marked `approved: true` in the preferences is proposed. A scene type that fits none of the looks above needs one.
 - Show the user one sample and wait for approval before editing more of that scene type.
+- Show a new look's sample as `cmp.py pair` images (left/right, crop outlined), never only inside LightCraft.
 - In a **trial batch** that the user explicitly asked for, apply the proposed look to every photo of
   that type, and say in the report that it is unapproved.
 - When the user approves a look, set `approved: true` for it in the preferences file. Add a new
@@ -611,6 +639,9 @@ be raised to match.
 ## Clipping check
 
 Run `M clip` on the 1000 px render before any edit and on the after render.
+- **A look-crop photo (step 2b):** every whole-frame check here (clipping, blown share, mean) runs on
+  the uncropped render with `-Region <CROP rect from 2b>`, so studio gear the crop removes (softbox,
+  lamps) never triggers a clip fix or a card. Face and background boxes keep their full-frame fractions.
 - **On a denoised photo, measure the after render only once denoise has finished** (the
   `denoise-wait.sh` marker, see AI Denoise). AI Denoise turns noisy near-black into exact 0: in
   testing, crushed on a castle rose 4–5 points after denoise that the before-denoise render didn't
@@ -687,6 +718,11 @@ Follow `straighten` in the preferences:
      +5.5 might look correct"), make a second sheet in 1° steps around them. In testing, the user's
      final picks were +2 to +5.5°, so start with the wide range, not ±2°.
    - Under 0.3° on both verticals, or on the horizon: already straight, stop.
+   - **Studio and set photoshoots on a tripod:** an `M tilt` reading under about 0.7° is noise. Ceiling
+     rods and stands lean by perspective, so they are not verticals. When `lfit.py` finds no usable
+     vertical (it prints `WARN few inliers: no usable straight edge`, or the slopes are scattered
+     2-26°), leave the photo as is, with no card. Straighten only from a door frame or the backdrop's
+     straight top edge.
 3. **Which case:**
    - **Plain roll** (verticals on both sides lean the same way): **rotate** with
      `library.select 'ids=[ID]' crop.straighten angle=<deg>` (-45 to 45, positive = clockwise; it
@@ -721,6 +757,74 @@ Follow `straighten` in the preferences:
      `set_develop {id, settings: {geometry: {constrain_crop: true}}}`; `develop.set` from the CLI
      rejects `geometry.constrain_crop` ("unknown control"). Check it with `lcjson.py crop`.
 
+## Look crop
+
+For a photo whose look is in `crop.looks` (`look.photoshoot`): crop out studio gear, bare walls and
+empty floor (`crop.remove`) without ever cutting a person. It is worked out at step 2b on the full
+frame and applied at step 6b, the last develop step. Needs `crop.approved: true`; otherwise show one
+sample (see New looks) and wait.
+1. **Straightened photos:** if step 2 straightened the photo, skip `cropfit.py` and card it ("Crop by
+   hand?"). Straightening already crops, and a look crop must stay inside that crop.
+2. **Person boxes (every person, own or stranger):** once per run save the faces (as Cull does):
+   ```bash
+   for n in Ana Ben; do "$CLI" run --connect faces.person name="$n" more=0 > "$RUN/faces-$n.json"; done   # names from people.own
+   "$CLI" run --connect faces.unnamed limit=20000 > "$RUN/faces-unnamed.json"
+   ```
+   If `faces.unnamed` returns exactly `limit` faces, raise the limit and run it again (a cut-off list
+   drops strangers). Pass them all with `-Faces "$RUN/faces-unnamed.json" -Faces "$RUN/faces-Ana.json" … -Id ID`. `cropfit.py` grows each face rect to a body box. Draw its `KEEP` lines on
+   an `M grid` 1000 px render of the unedited photo. Extend a box that misses a foot, hand or seat
+   edge, and add a `-Keep` box for anyone with no face rect (back turned, hidden face). Coordinates
+   are full-frame fractions.
+   - **Seated or kneeling people:** pass `-Floor <y>` with `y` at the lowest foot. Without it their
+     body boxes run to the frame bottom, so a floor avoid box is never honoured. `-Floor` caps every
+     face's body box, standing people included, so set it at the lowest foot of anyone in frame.
+   - Body boxes have 0.35 of the face height above the head.
+3. **Avoid boxes:** from the same grid, one `-Avoid` box per thing in `crop.remove` that is in frame.
+   Nothing from `crop.keep` is ever an avoid box. **Draw them to the set's edge:** everything above
+   the backdrop's top and beside its outer edges (ceiling, wall, curtains, the studio behind a tree)
+   is an avoid box, even a thin strip or the studio showing in the gap between a side tree and the backdrop; the user reviewed the first crops and still saw past the
+   backdrop at the top and sides (December 2026). Where no person is near a side, that side can go
+   in hard (to the trees, gifts or set pieces): only `crop.person_margin` around people is kept.
+   - **What worked (user-reviewed, December 2026):** a full-width top box down to where the set
+     starts; side boxes in hard where no one is near (about 0.10-0.15 from each edge); a bottom box on
+     empty floor. Reference crops the user approved: a group frame at x 0.125-0.855, y 0.135-0.915
+     (43 % cut); a couple frame at x 0.20-0.793, y 0.333-1.0 (60 %).
+   - Expect 35-60 % cut. Under 30 % on a frame with ceiling in it means the avoid boxes are too small.
+     A frame the backdrop already fills can rightly cut only about 15 %.
+   - A bottom avoid box at the keep+margin line collapses `ASPECT` to about 1.1: put it below
+     keep+margin, or leave it out when the feet are within 0.03 of the edge.
+   - The `CROP` line prints `avoid_overlap NN% (avoid K)`: the overlap with all avoid boxes and which
+     box overlaps. The `ASPECT` line prints `aspect 1.35`.
+4. `-W` / `-H` are the unedited render's size or the photo's pixel size (only the ratio matters). Run
+   `LCX cropfit.py -W <w> -H <h> -Faces … -Id ID [-Keep R]… [-Avoid R]… -MaxCut <crop.max_cut_percent> -Margin <crop.person_margin>`
+   (each box its own repeated option).
+5. With no avoid boxes, no crop. Otherwise remember the `CROP` line's rect (the x0,x1,y0,y1 after
+   `CROP`) and its `lc=[...]` for step 6b, and check it now: `crop {id, rect: <lc value>}`, render at
+   1000 px, Read it, then `crop {id, reset: true}` until 6b. Never pass the x0,x1,y0,y1 order to `crop`.
+6. **Never cut a person:** in that render, look at every edge for a cut head, hand, foot or body. If
+   someone was missed or a box was short, fix the boxes and run step 4 again. Never change the rect
+   by hand.
+   **Check every edge of the cropped render for the studio.** Conical side trees leave a wedge of wall
+   in a top corner, or a sliver at a side. User decision 2026-12-07: pull that edge in until the wall
+   is fully gone, even when the aspect drops under 4:3 or the cut goes over `crop.max_cut_percent`.
+   Never cut a person. Do it with cropfit, not by hand: add an `-Avoid` box over the wedge or sliver
+   (to that frame edge), rerun step 4 with `-Aspect free` and `-MaxCut` raised as far as needed, and
+   use its rect. This is the only rect change past the limits. Only the edge that shows wall should
+   move (usually x1 or x0); a group photo went from x1 0.88 to 0.79, ending at aspect 1.22 and a 51 % cut. Note the aspect on the card. This overrides
+   the 4:3-3:2 rule of step 7 for a wedge or sliver only: a whole couple frame that is `OVER_CAP` is
+   still carded as step 7 says.
+7. **`ASPECT` between 4:3 and 3:2:** when the original-aspect rect still shows anything past the set
+   (an avoid box left partly in) and `ASPECT` clears it, use the `ASPECT` rect if its aspect
+   (width / height in pixels) is from 1.33 to 1.5, and note "aspect W:H" on the card; the user chose
+   these for a group and a couple shot. Its aspect is its rect's (x1-x0)*W / ((y1-y0)*H).
+   **`OVER_CAP`, or `ASPECT` outside 4:3–3:2:** keep the in-cap, original-aspect rect for 6b, and card the photo with
+   `LCX cmp.py three -Before "$SP/before2k/ID-before.jpg" -Crop "Original aspect=<CROP rect>" -Crop "Chosen=<OVER_CAP rect, else ASPECT rect>" -Out "$SP/ID-aspect.jpg"`
+   (each rect is the x0,x1,y0,y1 after `CROP` / `rect`, not the `lc=` value).
+   The decide is "Which crop for this photo?", options "Original aspect", "Chosen", "Uncropped"
+   (group "Needs the user").
+8. Record it on the photo's done line:
+   `python -I "$LC_SCRIPTS/editlog.py" "$RUN" done ID ROUND crop=x0,x1,y0,y1 cut=NN%`.
+
 ## Batches (more than 5 photos)
 
 Hand the batch to `sonnet` subagents with a brief file, one worker at a time (LightCraft has one
@@ -729,6 +833,11 @@ active photo).
   masks or denoise. What fills a worker's context is mostly the images it reads, so keep plain photos
   numeric (see Lean workers below).
 - Give each chunk its own folder.
+- **Export batch size:** time the first export call. When it takes under 10 s per id (JPEGs on an
+  internal drive: 5 ids at 2000 px took 2-5 s), raise the batch to 4-6 ids instead of a fixed 2; keep
+  the limits under "Batch the exports first" when it is slower.
+- **A cursor that is a number can still mean unedited:** the photo may have ended at a Reset. Read
+  its last `history.list` label before skipping it as done.
 - **Tell the user, before the first chunk,** what they may do in LightCraft while workers run (see
   "Using LightCraft while a run is going" in the plugin README): view only; scroll, zoom and pan the
   photo on screen; no clicking other photos, no filter, source or album changes, no minimizing, no
@@ -872,6 +981,9 @@ Change → ask what to change if the note doesn't say).
     "decide":{"q":"Use the Night look for blue hour?","options":["Approve","Change","Revert this photo"]},"group":"New looks"}
    ```
    - `changes` holds short plain sentences with the key numbers, not the full report.
+   - **The first entry of `crops` on every card is the review image:**
+     `LCX cmp.py pair -Before "$SP/before2k/ID-before.jpg" -After "$SP/aftercrop/ID-aftercrop.jpg" [-Crop <rect>] -Out ID-cmp.jpg` (without a crop, `-After` is the `after2k` render), as
+     `["ID-cmp.jpg","Before | after (crop outlined, cut NN%)"]`. `-Crop` only when the photo was cropped.
    - **Every card names its look** in `title` or the first `changes` line ("Night look",
      "Daylight look"). For a photo left unedited, write "Unedited, no look yet", show a sample of the
      proposed look as a crop, and add a `decide`. In testing, the user couldn't tell what the "after"
@@ -890,7 +1002,8 @@ Change → ask what to change if the note doesn't say).
    - Add `decide` (and a `group`) only when the user must choose: a proposed look, a lift stopped
      at its limit short of the target, a failed mask, a crop over 5 % (over 12 % for a keystone `geometry.upright`
      correction: the user accepted 8–12 % per edge on four street views), a clip rule that stopped, a failed straightening, a
-     photo left without a look. Other photos get Fine / Change / Revert this photo automatically, and
+     photo left without a look. A Look crop within `crop.max_cut_percent` and in the original aspect
+     needs no decide. Other photos get Fine / Change / Revert this photo automatically, and
      a bare "Keep this edit?" is shown the same way.
    - **A revert removes AI Denoise too** (it was added to the same photo). On a denoised photo's card
      with a `decide`, also offer "Revert the look, keep denoise": revert (see Revert), then turn denoise
@@ -914,10 +1027,11 @@ Change → ask what to change if the note doesn't say).
 
 **On a phone:** the user often reviews away from the laptop, where the review page can't be opened. A
 downscaled before/after sheet can't be zoomed, so the user can't judge noise or detail from it.
-- **Standard output, every batch** (unless `review.phone_sbs` is false): the worker makes one `ID-sbs.jpg` per photo with
-  `LCX sbs.py -Before ID-before.jpg -After ID-after.jpg -Region <the area that changed> -Out ID-sbs.jpg`
-  (whole frame `0,1,0,1` for looks and straightening, the faces for a lift). Send these with the
-  file-sending tool, listing the ids in order, and ask for verdicts by id.
+- **Standard output, every batch** (unless `review.phone_sbs` is false): the worker makes one `ID-cmp.jpg` per photo (the
+  same file as the card's first crop) with
+  `LCX cmp.py pair -Before "$SP/before2k/ID-before.jpg" -After "$SP/aftercrop/ID-aftercrop.jpg" [-Crop <rect>] -Out ID-cmp.jpg` (without a crop, `-After` is the `after2k` render). Send these with the
+  file-sending tool, listing the ids in order, and ask for verdicts by id. `sbs.py -Region` stays
+  only for same-geometry close-ups (a face, a sign) of uncropped renders.
 - **The overall look:** before/after pairs at about 1000 px.
 - **Noise, sharpness and mask edges:** send **100 % crops cut from a full-size export**
   (`longEdge=6000`, or 4000 while GPU rendering is on, then `M crops -Region <~0.2 × 0.2>`).

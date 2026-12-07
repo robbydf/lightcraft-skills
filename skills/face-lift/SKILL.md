@@ -111,6 +111,7 @@ The first rule that fits wins:
 | night | more than 5 % darker than the background mean | lift, dark night face |
 | night | within 5 %, or brighter | no mask |
 
+- Shine is a separate check (see "Shine") and is never a reason to lift.
 - Only the user's own people get a lift. Strangers in a crowd or street scene are part of the scene,
   so no mask (see lightcraft:cull, "Whose faces count").
 - The "60 or more" rows are for daylight only. A night face takes the shadow row first, then only
@@ -210,6 +211,9 @@ upper lip and the other cheek stay dark.
 - Leave out eyes, nostrils, lips, hair and ears in both boxes.
 - Each box at least about 3 % of the frame width (smaller boxes swing with the placement). The helper's
   cheek boxes are narrower on small faces (17 % of the face rect): there, check a second pair.
+- **Group frames of about 9 people:** the helper's cheek boxes are about 0.7 % of the width there and
+  land on hair, which gave 5 false shadow flags in testing. Read a face-crop sheet before acting on a
+  ratio flag in such a frame.
 - **Near-silhouettes skip the test:** when both cheeks read under about 40, the ratio is noise.
   Decide with the table.
 - **Profile faces** (one cheek visible): run the test only when a shadow edge crosses the visible side,
@@ -631,6 +635,67 @@ halo in testing even when there was one.
 step, `history.restore index=0` gives a "look only" before; restore the saved cursor afterwards and the
 edit comes back exactly.
 
+## Shine
+
+Tone down a shiny face, only where the shine shows. Runs for a photo whose look is in `shine.looks`
+(`look.photoshoot`), **after any lift**, on **uncropped** renders: lightcraft:edit applies its look crop
+afterwards (lightcraft:edit, "Look crop"), and every box and measure here is a full-frame fraction.
+Shine is a separate check and never a reason to lift.
+
+1. **Measure** the render with the look and any lift (`$SP/after2k`, uncropped):
+   `LCX facelift.py shine "$SP/boxes.json" --images "$SP/after2k:after" --ids ID --hot <shine.hot_luma> --min <shine.min_percent>`.
+   Re-run `LCX facelift.py boxes "$SP/boxes.json" --faces faces-A.json faces-B.json --ids ID --replace`
+   (see "Measure"; add `faces-unnamed.json` to `--faces` for people nobody named: their faces are
+   called `Face<index>`) first when a face has no `:shine` box (it writes `NAME:shine`, forehead to
+   upper lip, and `NAME:eyes`, the eye band left out of the count). A face printed `SHINE` is a shiny
+   face; `ok` gets nothing. A false face (a bauble, a wall) gets a verdict too: skip it with
+   `--ignore NAME ...` (a name with no shine box prints `WARN --ignore NAME`). Boxes under 1.5 % of
+   the frame width are skipped as `tiny`. Record each face's hot % in `report.md` and `review.jsonl` `changes`.
+   **Test the mask and gate on one face before masking the rest of a batch:** a SAM mask costs 85-130 s
+   on the CPU, and in testing about 60 minutes went to masks the gate then deleted.
+2. **For each `SHINE` face, make a separate mask** (`Shine NAME`), even when a lift mask already covers
+   the person: the shine fix must not change the lift's values, nor any other face. First keep the
+   render you just measured as the "before": `mkdir -p "$SP/after2k_pre"; cp "$SP/after2k/ID-after.jpg" "$SP/after2k_pre/ID-after.jpg"`
+   (render folders hold `ID-after.jpg`). Each mask has three parts:
+   - `library.select 'ids=[ID]' mask.add kind=prompt text=face name="Shine NAME"`, then wait until its `seg`
+     data is ready as in Path A (step 1 and the wait in step 3; `seg-wait.sh`, `lcjson.py seg "Shine NAME"`).
+     After `mask.addComponent`, `lcjson.py seg` shows READY below PARTS: the other parts have no
+     `seg` data. That is expected.
+   - `mask.addComponent id=N op=intersect kind=luminanceRange lo=<shine.mask lo> hi=1.0 lo_feather=0.15`
+     (default lo 0.72).
+   - `mask.addComponent id=N op=intersect kind=radial center=[cx,cy] rx=<0.7 w> ry=<0.7 h> angle=0 feather=0.3`,
+     from that face's rect in the faces file (`cx`, `cy` its centre, `w = x1-x0`, `h = y1-y0`, frame
+     fractions). The `text=face` prompt takes **every** face in the frame; the radial keeps it on this
+     one. Without it, a floor low enough to reach the shine took a child's whole face in and turned it
+     pale, and a floor high enough to spare him left the father's forehead shiny (user feedback,
+     December 2026, photo 38).
+   - `mask.adjust id=N 'values=<shine.mask>'` (default `{"exposure":-0.30,"highlights":-60,"whites":-30,"texture":-10,"saturation":15}`;
+     the saturation keeps the toned-down spot skin-coloured instead of a grey patch).
+3. **Coverage check:** the colour overlay as in Path A step 3. The overlay replaces the real values
+   while you check. Only forehead, nose and cheek hot spots should light up. **No face that `shine`
+   printed `ok` may light up at all:** if one does, the radial is too big; shrink `rx` / `ry` with
+   `mask.update id=N component=2 'shape={"kind":"radial","center":{"x":cx,"y":cy},"rx":..,"ry":..,"angle":0,"feather":0.3}'`
+   and check again. The SHINE face lighting up all over, strongest on the hot spots, is expected. Then set the real values,
+   export again and confirm them with `develop.get` (never leave the overlay on).
+4. **Re-measure** on a new uncropped `after2k` export. Re-run the step 1 `shine` command for the new
+   hot %, and compare face-box luma with
+   `LCX facelift.py gains "$SP/boxes.json" --off "$SP/after2k_pre:after" --on "$SP/after2k:after" --ids ID --no-cover`:
+   - each SHINE face's hot % must drop by at least `shine.min_drop_percent`;
+   - its face-box mean luma must not drop by more than `shine.max_face_drop_percent` (from the
+     preferences; the user raised it to 20 on 2026-12-07, because on very shiny faces that drop is the
+     shine coming off);
+   - **every other face** (`ok` in step 1, under the same mask) must not move by more than
+     `shine.max_other_face_percent` either way: the fix is for the shiny face only, and a non-shiny face
+     that darkens looks pale next to the rest of the photo.
+   If any of these fails, `mask.delete id=N` and card the photo with the numbers.
+5. **Card crop:** a `sbs.py` close-up of the faces from the uncropped before and after renders (same
+   geometry): `LCX sbs.py -Before "$SP/after2k_pre/ID-after.jpg" -After "$SP/after2k/ID-after.jpg" -Region x0,x1,y0,y1 -Out ID-shine.jpg`,
+   with `-Region` the face's `NAME:shine` box from `boxes.json` (the union of the boxes for several
+   faces, including any `ok` face under the mask, so the reviewer sees it was left alone), titled
+   "Shine before | after". The card's main image is the `cmp.py pair` of the Report.
+6. **Gate:** when `shine.mask` isn't approved (`approved: false`), show the first photo's close-up and
+   wait for the user's yes before doing the others, as for `lift.mask.*`.
+
 ## Report
 
 For each photo: the mask path and its final values, any global exposure added and why, the face and
@@ -640,7 +705,10 @@ brighter without a measurement. Called from lightcraft:edit, these lines go into
 `review.jsonl` `changes`.
 
 **Cards:** write them with `cards.py` (it keeps `ID-before.jpg` and `ID-after.jpg` beside
-`review.jsonl`, which `review.py` needs, and replaces a resumed photo's card and summary row). Add
+`review.jsonl`, which `review.py` needs, and replaces a resumed photo's card and summary row).
+The before/after image is `LCX cmp.py pair -Before ID-before.jpg -After ID-after.jpg [-Crop x0,x1,y0,y1] -Out ID-cmp.jpg`
+(the crop outlined when lightcraft:edit cropped the photo; see its "On a phone"). Lift and shine
+measurements always use the uncropped renders. Add
 `decide` only when there is a choice: a plain "Keep this edit?" on every card buries the real ones.
 
 **When the user rejects a lift**, find the others with the same values, in earlier rounds too, and card

@@ -476,6 +476,21 @@ class ImageHelpers(unittest.TestCase):
         code, out = run("rgb.py", self.a, "0.6,0.7,0.6,0.7")
         self.assertEqual(code, 0, out)
 
+    def test_lfit_warns_few_inliers(self):
+        import numpy as np
+        rng = np.random.default_rng(1)
+        arr = np.full((600, 800, 3), 90, np.uint8)
+        for _ in range(400):  # scattered bright specks: edges everywhere, no common line
+            x, y = int(rng.integers(100, 700)), int(rng.integers(10, 590))
+            arr[y:y + 2, x:x + 2] = 255
+        p = os.path.join(self.t, "noise.png")
+        Image.fromarray(arr).save(p)
+        code, out = run("lfit.py", p, 0.1, 0.5, 0.9, 0.5, "-Band", "60")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.strip().endswith(" WARN few inliers: no usable straight edge"), out)
+        code, out = run("lfit.py", self.a, 0.502, 0.02, 0.527, 0.98)
+        self.assertNotIn("WARN", out)
+
     def test_sbs_tiltprev(self):
         o = os.path.join(self.t, "s.jpg")
         code, out = run("sbs.py", "-Before", self.a, "-After", self.b, "-Region", "0,1,0,1", "-Out", o)

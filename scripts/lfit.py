@@ -63,7 +63,8 @@ def fit(path, fx0, fy0, fx1, fy1, band):
     ang = math.degrees(math.atan(slope))
     kind = ("horizontal(y down+ = descends right)" if horiz
             else "vertical(+ = bottom moves right i.e. top leans left)")
-    return f"{kind} slope_deg={ang:.2f} inliers={inl}/{len(u)}"
+    warn = " WARN few inliers: no usable straight edge" if inl * 2 < len(u) else ""
+    return f"{kind} slope_deg={ang:.2f} inliers={inl}/{len(u)}{warn}"
 
 
 def main(argv):
