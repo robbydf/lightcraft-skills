@@ -718,6 +718,11 @@ Follow `straighten` in the preferences:
      +5.5 might look correct"), make a second sheet in 1° steps around them. In testing, the user's
      final picks were +2 to +5.5°, so start with the wide range, not ±2°.
    - Under 0.3° on both verticals, or on the horizon: already straight, stop.
+   - **Studio and set photoshoots on a tripod:** an `M tilt` reading under about 0.7° is noise. Ceiling
+     rods and stands lean by perspective, so they are not verticals. When `lfit.py` finds no usable
+     vertical (it prints `WARN few inliers: no usable straight edge`, or the slopes are scattered
+     2-26°), leave the photo as is, with no card. Straighten only from a door frame or the backdrop's
+     straight top edge.
 3. **Which case:**
    - **Plain roll** (verticals on both sides lean the same way): **rotate** with
      `library.select 'ids=[ID]' crop.straighten angle=<deg>` (-45 to 45, positive = clockwise; it
@@ -770,12 +775,26 @@ sample (see New looks) and wait.
    an `M grid` 1000 px render of the unedited photo. Extend a box that misses a foot, hand or seat
    edge, and add a `-Keep` box for anyone with no face rect (back turned, hidden face). Coordinates
    are full-frame fractions.
+   - **Seated or kneeling people:** pass `-Floor <y>` with `y` at the lowest foot. Without it their
+     body boxes run to the frame bottom, so a floor avoid box is never honoured. `-Floor` caps every
+     face's body box, standing people included, so set it at the lowest foot of anyone in frame.
+   - Body boxes have 0.35 of the face height above the head.
 3. **Avoid boxes:** from the same grid, one `-Avoid` box per thing in `crop.remove` that is in frame.
    Nothing from `crop.keep` is ever an avoid box. **Draw them to the set's edge:** everything above
    the backdrop's top and beside its outer edges (ceiling, wall, curtains, the studio behind a tree)
    is an avoid box, even a thin strip or the studio showing in the gap between a side tree and the backdrop; the user reviewed the first crops and still saw past the
    backdrop at the top and sides (December 2026). Where no person is near a side, that side can go
    in hard (to the trees, gifts or set pieces): only `crop.person_margin` around people is kept.
+   - **What worked (user-reviewed, December 2026):** a full-width top box down to where the set
+     starts; side boxes in hard where no one is near (about 0.10-0.15 from each edge); a bottom box on
+     empty floor. Reference crops the user approved: a group frame at x 0.125-0.855, y 0.135-0.915
+     (43 % cut); a couple frame at x 0.20-0.793, y 0.333-1.0 (60 %).
+   - Expect 35-60 % cut. Under 30 % on a frame with ceiling in it means the avoid boxes are too small.
+     A frame the backdrop already fills can rightly cut only about 15 %.
+   - A bottom avoid box at the keep+margin line collapses `ASPECT` to about 1.1: put it below
+     keep+margin, or leave it out when the feet are within 0.03 of the edge.
+   - The `CROP` line prints `avoid_overlap NN% (avoid K)`: the overlap with all avoid boxes and which
+     box overlaps. The `ASPECT` line prints `aspect 1.35`.
 4. `-W` / `-H` are the unedited render's size or the photo's pixel size (only the ratio matters). Run
    `LCX cropfit.py -W <w> -H <h> -Faces … -Id ID [-Keep R]… [-Avoid R]… -MaxCut <crop.max_cut_percent> -Margin <crop.person_margin>`
    (each box its own repeated option).
@@ -785,6 +804,13 @@ sample (see New looks) and wait.
 6. **Never cut a person:** in that render, look at every edge for a cut head, hand, foot or body. If
    someone was missed or a box was short, fix the boxes and run step 4 again. Never change the rect
    by hand.
+   **Check every edge of the cropped render for the studio.** Conical side trees leave a wedge of wall
+   in a top corner, or a sliver at a side. User decision 2026-12-07: pull that edge in until the wall
+   is fully gone, even when the aspect drops under 4:3 or the cut goes over `crop.max_cut_percent`.
+   Never cut a person. Move only the edge that shows wall (usually x1 or x0); a group photo went from
+   x1 0.88 to 0.79, ending at aspect 1.22 and a 51 % cut. Note the aspect on the card. This overrides
+   the 4:3-3:2 rule of step 7 for a wedge or sliver only: a whole couple frame that is `OVER_CAP` is
+   still carded as step 7 says.
 7. **`ASPECT` between 4:3 and 3:2:** when the original-aspect rect still shows anything past the set
    (an avoid box left partly in) and `ASPECT` clears it, use the `ASPECT` rect if its aspect
    (width / height in pixels) is from 1.33 to 1.5, and note "aspect W:H" on the card; the user chose
@@ -805,6 +831,11 @@ active photo).
   masks or denoise. What fills a worker's context is mostly the images it reads, so keep plain photos
   numeric (see Lean workers below).
 - Give each chunk its own folder.
+- **Export batch size:** time the first export call. When it takes under 10 s per id (JPEGs on an
+  internal drive: 5 ids at 2000 px took 2-5 s), raise the batch to 4-6 ids instead of a fixed 2; keep
+  the limits under "Batch the exports first" when it is slower.
+- **A cursor that is a number can still mean unedited:** the photo may have ended at a Reset. Read
+  its last `history.list` label before skipping it as done.
 - **Tell the user, before the first chunk,** what they may do in LightCraft while workers run (see
   "Using LightCraft while a run is going" in the plugin README): view only; scroll, zoom and pan the
   photo on screen; no clicking other photos, no filter, source or album changes, no minimizing, no

@@ -211,6 +211,9 @@ upper lip and the other cheek stay dark.
 - Leave out eyes, nostrils, lips, hair and ears in both boxes.
 - Each box at least about 3 % of the frame width (smaller boxes swing with the placement). The helper's
   cheek boxes are narrower on small faces (17 % of the face rect): there, check a second pair.
+- **Group frames of about 9 people:** the helper's cheek boxes are about 0.7 % of the width there and
+  land on hair, which gave 5 false shadow flags in testing. Read a face-crop sheet before acting on a
+  ratio flag in such a frame.
 - **Near-silhouettes skip the test:** when both cheeks read under about 40, the ratio is noise.
   Decide with the table.
 - **Profile faces** (one cheek visible): run the test only when a shadow edge crosses the visible side,
@@ -645,7 +648,10 @@ Shine is a separate check and never a reason to lift.
    (see "Measure"; add `faces-unnamed.json` to `--faces` for people nobody named: their faces are
    called `Face<index>`) first when a face has no `:shine` box (it writes `NAME:shine`, forehead to
    upper lip, and `NAME:eyes`, the eye band left out of the count). A face printed `SHINE` is a shiny
-   face; `ok` gets nothing. Record each face's hot % in `report.md` and `review.jsonl` `changes`.
+   face; `ok` gets nothing. A false face (a bauble, a wall) gets a verdict too: skip it with
+   `--ignore NAME ...`. Boxes under 1.5 % of the frame width are skipped as `tiny`. Record each face's hot % in `report.md` and `review.jsonl` `changes`.
+   **Test the mask and gate on one face before masking the rest of a batch:** a SAM mask costs 85-130 s
+   on the CPU, and in testing about 60 minutes went to masks the gate then deleted.
 2. **For each `SHINE` face, make a separate mask** (`Shine NAME`), even when a lift mask already covers
    the person: the shine fix must not change the lift's values, nor any other face. First keep the
    render you just measured as the "before": `mkdir -p "$SP/after2k_pre"; cp "$SP/after2k/ID-after.jpg" "$SP/after2k_pre/ID-after.jpg"`
@@ -674,7 +680,9 @@ Shine is a separate check and never a reason to lift.
    hot %, and compare face-box luma with
    `LCX facelift.py gains "$SP/boxes.json" --off "$SP/after2k_pre:after" --on "$SP/after2k:after" --ids ID --no-cover`:
    - each SHINE face's hot % must drop by at least `shine.min_drop_percent`;
-   - its face-box mean luma must not drop by more than `shine.max_face_drop_percent` (faces stay natural);
+   - its face-box mean luma must not drop by more than `shine.max_face_drop_percent` (from the
+     preferences; the user raised it to 20 on 2026-12-07, because on very shiny faces that drop is the
+     shine coming off);
    - **every other face** (`ok` in step 1, under the same mask) must not move by more than
      `shine.max_other_face_percent` either way: the fix is for the shiny face only, and a non-shiny face
      that darkens looks pale next to the rest of the photo.

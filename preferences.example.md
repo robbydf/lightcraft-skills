@@ -78,7 +78,7 @@ for `mask.adjust`.
 - `shine.hot_luma`: 170 (on the look's render; the look's highlights -30 keep real shine near 170-190)
 - `shine.min_percent`: 2
 - `shine.min_drop_percent`: 50 (the fix must at least halve the hot share)
-- `shine.max_face_drop_percent`: 5 (face-box mean luma may drop at most this much)
+- `shine.max_face_drop_percent`: 20 (face-box mean luma may drop at most this much; on very shiny faces the luma drop is the shine coming off: the run measured 6-19 % with the approved mask and the user approved them, 2026-12-07)
 - `shine.max_other_face_percent`: 2 (a face that is not shiny but under the mask may move at most this much)
 - `shine.mask`: `{"exposure": -0.30, "highlights": -60, "whites": -30, "texture": -10, "saturation": 15}` on one mask per shiny face: `kind=prompt text=face` ∩ `luminanceRange 0.72–1.0` (lo_feather 0.15) ∩ a radial on that face (rx, ry 0.7 of the face rect), approved: false
 
